@@ -171,7 +171,8 @@ func _add_sheds() -> void:
 			var wb := AABB(n.global_transform * box.position, Vector3.ZERO)
 			for i in 8:
 				wb = wb.expand(n.global_transform * box.get_endpoint(i))
-			extra_areas.append(Rect2(wb.position.x - 0.8, wb.position.z - 0.8, wb.size.x + 1.6, wb.size.z + 1.6))
+			# поле навколо — ширше за кола-перешкоди стаєнь і корівників (радіус 4,6 м), інакше Ніку виштовхує ще перед дверима
+			extra_areas.append(Rect2(wb.position.x - 3.2, wb.position.z - 3.2, wb.size.x + 6.4, wb.size.z + 6.4))
 
 
 func _make_village_huts() -> void:
