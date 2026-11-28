@@ -5,7 +5,8 @@ extends Node3D
 ## Центр лісу має збігатися з FOREST_C у world_outer.gd.
 
 const CENTER := Vector3(-30.0, 0, -388.0)
-const R := 40.0
+const R := 80.0                                       # темний ліс на півночі — удвічі більший
+const SWAMP_C := Vector3(-24.0, 0, -394.0)           # болото посеред лісу (SWAMP_C у world_outer.gd)
 const FAR := Rect2(-200.0, -468.0, 400.0, 146.0)     # увесь дальній ліс за пшеничним полем: x, z, ширина, глибина
 const FAR_LIMIT := 432.0                              # не далі межі, куди можна зайти
 
@@ -23,7 +24,30 @@ const KINDS := {
 	"pidosykovyk": ["Підосичник", true], "maslyuk": ["Маслюки", true], "ryzhyk": ["Рижики", true],
 	"poganka": ["Бліда поганка — отруйна, не чіпаємо!", false], "malynnyk": ["Малина", true],
 	"deryvii": ["Деревій", true], "dzvinochky": ["Дзвіночки", true], "paporot": ["Папороть — хай росте", false],
+	# темний північний ліс: цілющі трави, болотні ягоди й гриби
+	"materynka": ["Материнка", true], "valeriana": ["Валеріана", true], "polyn": ["Полин", true], "podorozhnyk": ["Подорожник", true],
+	"kropyva": ["Кропива", true], "pustyrnyk": ["Пустирник", true], "tsmyn": ["Цмин (безсмертник)", true], "lopukh": ["Лопух", true],
+	"chystotil": ["Чистотіл", true], "kaliuzhnytsia": ["Калюжниця", true], "vakhta": ["Вахта трилистна", true],
+	"zolototysiachnyk": ["Золототисячник", true], "zhyvokist": ["Живокіст", true],
+	"shypshyna": ["Шипшина", true], "kalyna": ["Калина", true], "zhuravlyna": ["Журавлина", true], "moroshka": ["Морошка", true],
+	"kozlyak": ["Козляк", true], "volnushka": ["Хвилинка (волнушка)", true], "hruzd": ["Груздь", true], "pechytsia": ["Печериці", true],
+	"dozhdovyk": ["Дощовик", true], "smorchok": ["Зморшок", true],
 }
+const EXTRA_COL := {
+	"materynka": Color(0.8, 0.45, 0.7), "valeriana": Color(0.95, 0.8, 0.85), "polyn": Color(0.65, 0.72, 0.5), "podorozhnyk": Color(0.4, 0.55, 0.25),
+	"kropyva": Color(0.2, 0.45, 0.16), "pustyrnyk": Color(0.8, 0.5, 0.7), "tsmyn": Color(0.98, 0.88, 0.3), "lopukh": Color(0.28, 0.45, 0.2),
+	"chystotil": Color(0.98, 0.85, 0.1), "kaliuzhnytsia": Color(0.98, 0.85, 0.15), "vakhta": Color(0.97, 0.9, 0.92),
+	"zolototysiachnyk": Color(0.9, 0.45, 0.6), "zhyvokist": Color(0.5, 0.35, 0.75),
+	"shypshyna": Color(0.9, 0.15, 0.1), "kalyna": Color(0.8, 0.05, 0.1), "zhuravlyna": Color(0.78, 0.06, 0.12), "moroshka": Color(0.95, 0.62, 0.12),
+	"kozlyak": Color(0.55, 0.38, 0.12), "volnushka": Color(0.9, 0.62, 0.6), "hruzd": Color(0.93, 0.92, 0.82), "pechytsia": Color(0.95, 0.93, 0.88),
+	"dozhdovyk": Color(0.93, 0.9, 0.82), "smorchok": Color(0.4, 0.3, 0.15),
+}
+
+static func swamp_sd(p: Vector3) -> float:
+	var d := Vector2(p.x - SWAMP_C.x, p.z - SWAMP_C.z)
+	var a := atan2(d.y, d.x)
+	return d.length() - 18.0 * (1.0 + 0.22 * sin(3.0 * a + 1.0) + 0.13 * sin(5.0 * a + 2.0) + 0.09 * sin(2.0 * a + 0.5))
+
 
 var _mats := {}
 var _balls := {}
@@ -41,7 +65,7 @@ func build(tree_spots: Array) -> void:
 			var a := rng.randf() * TAU
 			var d := sqrt(rng.randf()) * R
 			p = CENTER + Vector3(cos(a) * d, 0, sin(a) * d)
-			var ok := true
+			var ok := swamp_sd(p) > 2.5
 			for t in tree_spots:
 				if Vector2(p.x - t[0], p.z - t[1]).length() < 1.3:
 					ok = false
@@ -62,6 +86,8 @@ func build(tree_spots: Array) -> void:
 		goods.append({"node": n, "kind": kind, "pos": p, "taken": false})
 	_far_goods(tree_spots)
 	_east_goods(tree_spots)
+	_north_goods(tree_spots)
+	_north_decor(tree_spots)
 	# м'який мох і опале листя під деревами — плями на землі
 	var moss := Util.mat(Color(0.25, 0.4, 0.18), 1.0)
 	var leaves := Util.mat(Color(0.5, 0.38, 0.2), 1.0)
@@ -69,6 +95,8 @@ func build(tree_spots: Array) -> void:
 		var a := rng.randf() * TAU
 		var d := sqrt(rng.randf()) * R
 		var q := CENTER + Vector3(cos(a) * d, 0.03, sin(a) * d)
+		if swamp_sd(q) < 1.0:
+			continue
 		var cy := Util.cyl(rng.randf_range(0.8, 1.8), rng.randf_range(0.8, 1.8), 0.02, moss if i % 3 else leaves, q)
 		cy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(cy)
@@ -78,6 +106,8 @@ func build(tree_spots: Array) -> void:
 	for i in 12:
 		var a := rng.randf() * TAU
 		var q := CENTER + Vector3(cos(a), 0, sin(a)) * rng.randf_range(3.0, R - 2.0)
+		if swamp_sd(q) < 3.0:
+			continue
 		add_child(Util.cyl(0.28, 0.34, 0.45, bark, q + Vector3(0, 0.22, 0)))
 		add_child(Util.cyl(0.28, 0.28, 0.02, cut, q + Vector3(0, 0.46, 0)))
 		Obstacles.add_outer(q.x, q.z, 0.4, 0.5)
@@ -324,8 +354,221 @@ func _fern(n: Node3D, rng: RandomNumberGenerator) -> void:
 			pv.add_child(pin)
 
 
+func _north_goods(tree_spots: Array) -> void:
+	## Темний ліс: найбільше різних трав, а ще гриби й ягоди; журавлина, морошка й болотні трави — біля болота.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 80
+	var cell := 2.0
+	var grid := {}
+	for t in tree_spots:
+		if Vector2(t[0] - CENTER.x, t[1] - CENTER.z).length() > R + 6.0:
+			continue
+		var k := Vector2i(floori(t[0] / cell), floori(t[1] / cell))
+		if not grid.has(k):
+			grid[k] = []
+		grid[k].append(Vector2(t[0], t[1]))
+	for g in goods:
+		var gp: Vector3 = g["pos"]
+		var k2 := Vector2i(floori(gp.x / cell), floori(gp.z / cell))
+		if not grid.has(k2):
+			grid[k2] = []
+		grid[k2].append(Vector2(gp.x, gp.z))
+	var plan := ["materynka", "kozlyak", "valeriana", "volnushka", "polyn", "hruzd", "podorozhnyk", "pechytsia", "kropyva", "smorchok",
+		"pustyrnyk", "dozhdovyk", "tsmyn", "lopukh", "chystotil", "zolototysiachnyk", "zhyvokist", "shypshyna", "kalyna", "borovyk",
+		"romashka", "zvirobii", "chebrets", "myata", "deryvii", "dzvinochky", "maslyuk", "pidberezovyk", "ozhyna", "brusnytsi",
+		"ryzhyk", "openky", "chornytsi", "mukhomor", "poganka", "paporot", "syroizhky", "lysychky", "paporot", "malynnyk", "vovchi", "paporot"]
+	var wet := ["zhuravlyna", "moroshka", "kaliuzhnytsia", "vakhta", "paporot", "kropyva", "zhuravlyna", "moroshka", "kaliuzhnytsia", "paporot"]
+	var placed := 0
+	var tries := 0
+	while placed < 330 and tries < 9000:
+		tries += 1
+		var is_wet := placed % 6 == 5
+		var p := Vector3.ZERO
+		if is_wet:
+			var a := rng.randf() * TAU
+			p = SWAMP_C + Vector3(cos(a), 0, sin(a)) * rng.randf_range(10.0, 30.0)
+		else:
+			var a2 := rng.randf() * TAU
+			var d := sqrt(rng.randf()) * (R - 2.0)
+			p = CENTER + Vector3(cos(a2) * d, 0, sin(a2) * d)
+		var sd := swamp_sd(p)
+		if (is_wet and (sd < 0.8 or sd > 8.0)) or (not is_wet and sd < 3.0):
+			continue
+		if Vector2(p.x, p.z).length() > FAR_LIMIT:
+			continue
+		var q := Vector2(p.x, p.z)
+		var c := Vector2i(floori(p.x / cell), floori(p.z / cell))
+		var ok := true
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for o in grid.get(c + Vector2i(dx, dz), []):
+					if (o as Vector2).distance_to(q) < 1.5:
+						ok = false
+		if not ok:
+			continue
+		if not grid.has(c):
+			grid[c] = []
+		grid[c].append(q)
+		var kind: String = wet[(placed / 6) % wet.size()] if is_wet else plan[placed % plan.size()]
+		var n := Node3D.new()
+		n.position = p
+		n.rotation.y = rng.randf() * TAU
+		add_child(n)
+		_make(n, kind, rng)
+		var big := kind in ["shypshyna", "kalyna", "malynnyk"]
+		var pa := Util.pick_area("forest_item", Vector3(1.2, 1.4, 1.2) if big else Vector3(1.0, 0.8, 1.0), Vector3(0, 0.65, 0) if big else Vector3(0, 0.35, 0))
+		pa.set_meta("item", goods.size())
+		n.add_child(pa)
+		goods.append({"node": n, "kind": kind, "pos": p, "taken": false})
+		placed += 1
+
+
+func _north_decor(tree_spots: Array) -> void:
+	## Темний ліс: багато кущів (одним MultiMesh), густий мох, голки, шишки, замшілі колоди.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 81
+	var bm := SphereMesh.new()
+	bm.radius = 1.0
+	bm.height = 1.5
+	bm.radial_segments = 8
+	bm.rings = 4
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	var pts: Array = []
+	var tries := 0
+	while pts.size() < 420 and tries < 6000:
+		tries += 1
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * (R - 1.0)
+		var p := CENTER + Vector3(cos(a) * d, 0, sin(a) * d)
+		if swamp_sd(p) < 1.5 or Vector2(p.x, p.z).length() > FAR_LIMIT:
+			continue
+		var bad := false
+		for t in tree_spots:
+			if absf(t[0] - p.x) < 1.2 and absf(t[1] - p.z) < 1.2:
+				bad = true
+				break
+		if bad:
+			continue
+		pts.append(p)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = bm
+	mm.instance_count = pts.size()
+	for i in pts.size():
+		var sc := rng.randf_range(0.55, 1.25)
+		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc * rng.randf_range(0.9, 1.5), sc * rng.randf_range(0.7, 1.1), sc * rng.randf_range(0.9, 1.5)))
+		mm.set_instance_transform(i, Transform3D(b, (pts[i] as Vector3) + Vector3(0, 0.45 * sc, 0)))
+		mm.set_instance_color(i, Color(0.08, 0.2, 0.07).lerp(Color(0.2, 0.34, 0.1), rng.randf()))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.visibility_range_end = 200.0
+	mmi.visibility_range_end_margin = 20.0
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	add_child(mmi)
+	# мох, голки, шишки
+	var moss_a := _mat(Color(0.1, 0.24, 0.07), 1.0)
+	var moss_b := _mat(Color(0.18, 0.32, 0.1), 1.0)
+	var nd := _mat(Color(0.32, 0.2, 0.1), 1.0)
+	var cone_m := _mat(Color(0.34, 0.21, 0.1), 0.9)
+	var i := 0
+	var t2 := 0
+	while i < 260 and t2 < 4000:
+		t2 += 1
+		var a := rng.randf() * TAU
+		var q := CENTER + Vector3(cos(a), 0, sin(a)) * sqrt(rng.randf()) * (R - 2.0)
+		if swamp_sd(q) < 1.0 or Vector2(q.x, q.z).length() > FAR_LIMIT:
+			continue
+		i += 1
+		match i % 4:
+			0, 1:
+				var mc := _ball(0.5, moss_a if i % 3 else moss_b, q, Vector3(rng.randf_range(1.2, 2.8), 0.18, rng.randf_range(1.2, 2.8)))
+				mc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(mc)
+			2:
+				var c2 := Util.cyl(rng.randf_range(1.0, 2.4), rng.randf_range(1.0, 2.4), 0.02, nd, q + Vector3(0, 0.035, 0))
+				c2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(c2)
+			3:
+				for k in 3:
+					var cn := _ball(0.05, cone_m, q + Vector3(rng.randf_range(-0.6, 0.6), 0.04, rng.randf_range(-0.6, 0.6)), Vector3(0.8, 0.8, 1.5))
+					cn.rotation.y = rng.randf() * TAU
+					cn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					add_child(cn)
+	# повалені замшілі колоди
+	var bark := _mat(Color(0.3, 0.22, 0.15), 0.95)
+	var s := 0
+	var t3 := 0
+	while s < 18 and t3 < 600:
+		t3 += 1
+		var a := rng.randf() * TAU
+		var q4 := CENTER + Vector3(cos(a), 0, sin(a)) * rng.randf_range(4.0, R - 3.0)
+		if swamp_sd(q4) < 3.0 or Vector2(q4.x, q4.z).length() > FAR_LIMIT:
+			continue
+		s += 1
+		var lg := Util.cyl(0.26, 0.32, rng.randf_range(3.5, 6.0), bark, q4 + Vector3(0, 0.28, 0))
+		lg.rotation = Vector3(0, rng.randf() * TAU, PI / 2.0)
+		add_child(lg)
+		var lm := _ball(0.5, moss_b, q4 + Vector3(0, 0.5, 0), Vector3(1.6, 0.25, 1.4))
+		lm.rotation.y = lg.rotation.y
+		add_child(lm)
+		Obstacles.add_outer(q4.x, q4.z, 1.5, 0.6)
+
+
 func _make(n: Node3D, kind: String, rng: RandomNumberGenerator) -> void:
 	match kind:
+		"materynka":
+			_herb(n, Color(0.3, 0.5, 0.25), Color(0.8, 0.45, 0.7), Color(0.7, 0.3, 0.6), 10, 0.3, rng)
+		"valeriana":
+			_herb(n, Color(0.32, 0.5, 0.26), Color(0.95, 0.8, 0.85), Color(0.9, 0.65, 0.75), 7, 0.62, rng)
+		"polyn":
+			_herb(n, Color(0.55, 0.62, 0.5), Color(0.75, 0.8, 0.55), Color(0.6, 0.65, 0.4), 9, 0.55, rng)
+		"podorozhnyk":
+			_herb(n, Color(0.3, 0.5, 0.2), Color(0.45, 0.35, 0.2), Color(0.4, 0.3, 0.15), 8, 0.3, rng)
+			n.add_child(_ball(0.2, _mat(Color(0.3, 0.52, 0.2), 0.8), Vector3(0, 0.04, 0), Vector3(1.4, 0.18, 1.4)))
+		"kropyva":
+			_herb(n, Color(0.18, 0.42, 0.14), Color(0.25, 0.5, 0.18), Color(0.2, 0.4, 0.15), 10, 0.5, rng)
+		"pustyrnyk":
+			_herb(n, Color(0.35, 0.5, 0.28), Color(0.8, 0.5, 0.7), Color(0.65, 0.35, 0.55), 7, 0.7, rng)
+		"tsmyn":
+			_herb(n, Color(0.35, 0.5, 0.25), Color(0.98, 0.88, 0.3), Color(0.9, 0.7, 0.1), 7, 0.3, rng)
+		"lopukh":
+			_herb(n, Color(0.25, 0.45, 0.18), Color(0.55, 0.3, 0.55), Color(0.45, 0.2, 0.45), 5, 0.8, rng)
+			for k in 3:
+				n.add_child(_ball(0.3, _mat(Color(0.24, 0.44, 0.17), 0.8), Vector3(rng.randf_range(-0.2, 0.2), 0.12 + k * 0.05, rng.randf_range(-0.2, 0.2)), Vector3(1.2, 0.15, 1.0)))
+		"chystotil":
+			_herb(n, Color(0.3, 0.5, 0.22), Color(0.98, 0.9, 0.2), Color(0.95, 0.75, 0.1), 7, 0.42, rng)
+		"kaliuzhnytsia":
+			_herb(n, Color(0.3, 0.5, 0.2), Color(0.98, 0.85, 0.15), Color(0.9, 0.7, 0.1), 8, 0.25, rng)
+		"vakhta":
+			_herb(n, Color(0.28, 0.5, 0.3), Color(0.97, 0.9, 0.92), Color(0.9, 0.6, 0.7), 6, 0.3, rng)
+		"zolototysiachnyk":
+			_herb(n, Color(0.32, 0.5, 0.25), Color(0.9, 0.45, 0.6), Color(0.8, 0.3, 0.5), 8, 0.28, rng)
+		"zhyvokist":
+			_herb(n, Color(0.28, 0.45, 0.22), Color(0.5, 0.35, 0.75), Color(0.4, 0.25, 0.65), 6, 0.6, rng)
+		"shypshyna":
+			_bush(n, Color(0.24, 0.45, 0.18), Color(0.9, 0.15, 0.1), 0.6, 0.04, 14, rng)
+		"kalyna":
+			_bush(n, Color(0.22, 0.42, 0.16), Color(0.8, 0.05, 0.1), 0.7, 0.045, 16, rng)
+		"zhuravlyna":
+			_bush(n, Color(0.17, 0.34, 0.14), Color(0.78, 0.06, 0.12), 0.22, 0.03, 16, rng)
+		"moroshka":
+			_bush(n, Color(0.28, 0.5, 0.2), Color(0.95, 0.62, 0.12), 0.25, 0.035, 10, rng)
+		"kozlyak":
+			_mushroom(n, Color(0.55, 0.38, 0.12), Color(0.85, 0.8, 0.5), 0.1, 0.14, rng, 0)
+		"volnushka":
+			_mushroom(n, Color(0.9, 0.62, 0.6), Color(0.95, 0.85, 0.8), 0.12, 0.1, rng, 0)
+		"hruzd":
+			_mushroom(n, Color(0.93, 0.92, 0.82), Color(0.95, 0.93, 0.85), 0.16, 0.1, rng, 0)
+		"pechytsia":
+			_mushroom(n, Color(0.95, 0.93, 0.88), Color(0.93, 0.9, 0.85), 0.11, 0.12, rng, 0)
+		"dozhdovyk":
+			n.add_child(_ball(0.1, _mat(Color(0.93, 0.9, 0.82), 0.8), Vector3(0, 0.1, 0), Vector3(1, 0.9, 1)))
+		"smorchok":
+			_mushroom(n, Color(0.4, 0.3, 0.15), Color(0.88, 0.85, 0.7), 0.07, 0.13, rng, 0)
 		"pidosykovyk":
 			_mushroom(n, Color(0.88, 0.38, 0.1), Color(0.92, 0.9, 0.85), 0.15, 0.26, rng, 3)
 		"maslyuk":
@@ -505,6 +748,8 @@ func label(i: int) -> String:
 
 func kind_color(i: int) -> Color:
 	## Колір плоду — щоб у кошику лежали саме ті гриби чи ягоди, які зібрали.
+	if EXTRA_COL.has(goods[i]["kind"]):
+		return EXTRA_COL[goods[i]["kind"]]
 	match String(goods[i]["kind"]):
 		"borovyk":
 			return Color(0.55, 0.35, 0.18)

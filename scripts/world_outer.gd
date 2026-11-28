@@ -68,6 +68,7 @@ func build(w) -> void:
 	_make_grain_bunker()
 	_make_mill_bin()
 	_make_forest(rng)
+	_make_swamp()
 	_make_meadow(rng)
 	_make_airfield()
 	_make_sky_birds()
@@ -1714,7 +1715,9 @@ func _make_field_road() -> void:
 
 # ------------------------------------------------------------------ ліс (MultiMesh по шматках)
 const FOREST_C := Vector3(-30.0, 0, -388.0)      # грибний ліс далеко на півночі, за пшеничним полем (має збігатися з CENTER у forest_goods.gd)
-const FOREST_R := 40.0
+const FOREST_R := 80.0                              # темний густий ліс на півночі — удвічі більший, із болотом посередині
+const SWAMP_C := Vector3(-24.0, 0, -394.0)     # болото посеред лісу (так само в forest_goods.gd, world.gd)
+var _dark_keys := {}                              # шматки лісу, які темніші (північний ліс)
 # дорога до лісу: від воріт на захід, повз подвір'я на північ і до лісу (так само в шейдері землі, world.gd, і на мапі, hud.gd)
 const FOREST_ROAD := [Vector2(0, 9), Vector2(-24, 8.5), Vector2(-24, -50), Vector2(-29, -70), Vector2(-30, -82)]
 
@@ -1849,6 +1852,144 @@ func _thicken_far_forest(kinds: Array, heights: Dictionary, chunk: float, bucket
 		trees.append([p.x, p.z])
 		_obst.append([p.x, p.z, 0.5, 6.0])
 		added += 1
+
+
+
+static func swamp_sd(p: Vector3) -> float:
+	## Відстань до берега болота (від'ємна — у воді); берег звивистий, як у справжнього болота.
+	var d := Vector2(p.x - SWAMP_C.x, p.z - SWAMP_C.z)
+	var a := atan2(d.y, d.x)
+	var r := 18.0 * (1.0 + 0.22 * sin(3.0 * a + 1.0) + 0.13 * sin(5.0 * a + 2.0) + 0.09 * sin(2.0 * a + 0.5))
+	return d.length() - r
+
+
+func _thicken_north_forest(kinds: Array, chunk: float, buckets: Dictionary) -> void:
+	## Північний ліс: темний, густий, з високими соснами й ялинами. Старі дерева в ньому теж переходять у «темні» шматки.
+	var heights := {"pine_lo": [13.0, 19.0], "birch_a_lo": [10.0, 14.0], "birch_b_lo": [10.0, 14.0]}
+	var fc := Vector2(FOREST_C.x, FOREST_C.z)
+	var moved: Array = []
+	for key in buckets.keys():
+		var keep: Array = []
+		for it in buckets[key]:
+			var p0: Vector3 = it[0]
+			var q0 := Vector2(p0.x, p0.z)
+			if q0.distance_to(fc) < FOREST_R + 3.0:
+				if swamp_sd(p0) > 4.0 and not _near_forest_road(q0, 3.0):
+					var kk := String(key)
+					moved.append([kk.substr(kk.find("_", kk.find("_") + 1) + 1), it])
+			else:
+				keep.append(it)
+		buckets[key] = keep
+	trees = trees.filter(func(t): return Vector2(t[0], t[1]).distance_to(fc) > FOREST_R + 3.0)
+	_obst = _obst.filter(func(o): return o[3] != 6.0 or Vector2(o[0], o[1]).distance_to(fc) > FOREST_R + 3.0)
+	var add_tree := func(p: Vector3, k: String, ang: float, th: float) -> void:
+		var key := "%d_%d_%s" % [floori(p.x / chunk) + 1000, floori(p.z / chunk) + 1000, k]
+		_dark_keys[key] = true
+		if not buckets.has(key):
+			buckets[key] = []
+		buckets[key].append([p, ang, th])
+		trees.append([p.x, p.z])
+		_obst.append([p.x, p.z, 0.5, 6.0])
+	for m in moved:
+		var it: Array = m[1]
+		var hr: Array = heights.get(m[0], [12.0, 17.0])
+		add_tree.call(it[0], m[0], it[1], (hr[0] + hr[1]) * 0.5 + (float(it[2]) - 8.0))
+	var rf := RandomNumberGenerator.new()
+	rf.seed = 5151
+	var nk := ["pine_lo", "pine_lo", "pine_lo", "pine_lo", "birch_a_lo", "pine_lo", "birch_b_lo"]
+	var cell := 3.0
+	var used := {}
+	for t in trees:
+		if Vector2(t[0], t[1]).distance_to(fc) < FOREST_R + 6.0:
+			used[Vector2i(floori(t[0] / cell), floori(t[1] / cell))] = true
+	var added := 0
+	var tries := 0
+	while added < 900 and tries < 9000:
+		tries += 1
+		var a := rf.randf() * TAU
+		var d := sqrt(rf.randf()) * FOREST_R
+		var p := FOREST_C + Vector3(cos(a) * d, 0, sin(a) * d)
+		var k: String = nk[rf.randi() % nk.size()]
+		var hr: Array = heights.get(k, [12.0, 17.0])
+		var ang := rf.randf() * TAU
+		var th := rf.randf_range(hr[0], hr[1])
+		var q := Vector2(p.x, p.z)
+		if p.length() > LIMIT + 25.0 or swamp_sd(p) < 3.5 or _near_forest_road(q, 3.5) or not Models.exists(k):
+			continue
+		var c := Vector2i(floori(p.x / cell), floori(p.z / cell))
+		if used.has(c):
+			continue
+		used[c] = true
+		add_tree.call(p, k, ang, th)
+		added += 1
+
+
+func _make_swamp() -> void:
+	## Болото посеред північного лісу: каламутна зелено-бура вода, очерет, латаття, купини й сухі стовбури.
+	var depth_of := func(p: Vector3) -> float:
+		var sd := swamp_sd(p)
+		return 1.1 * smoothstep(0.0, 5.0, -sd) if sd < 0.0 else -sd
+	_water_body(SWAMP_C.x - 28.0, SWAMP_C.x + 28.0, SWAMP_C.z - 28.0, SWAMP_C.z + 28.0, 0.8, 0.8, depth_of, Vector2(0.01, 0.0))
+	var wmi := get_child(get_child_count() - 1) as MeshInstance3D
+	var wm := wmi.material_override as ShaderMaterial
+	wm.set_shader_parameter("shallow", Color(0.27, 0.34, 0.16))
+	wm.set_shader_parameter("deep", Color(0.06, 0.09, 0.05))
+	wm.set_shader_parameter("sky", Color(0.35, 0.42, 0.36))
+	wm.set_shader_parameter("amp", 0.12)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6161
+	var reeds: Array = []
+	var tries := 0
+	while reeds.size() < 220 and tries < 3000:
+		tries += 1
+		var p := SWAMP_C + Vector3(rng.randf_range(-28, 28), 0, rng.randf_range(-28, 28))
+		var sd := swamp_sd(p)
+		if sd > 3.0 or sd < -6.5:
+			continue
+		reeds.append(Vector3(p.x, -maxf(0.0, -sd) * 0.05 if sd < 0.0 else 0.0, p.z))
+	_reeds(reeds, rng)
+	# латаття: зелені круглі листки на воді, подекуди з білою квіткою
+	var pad_m := Util.mat(Color(0.2, 0.38, 0.14), 0.7)
+	var fl_m := Util.mat(Color(0.96, 0.94, 0.88), 0.5)
+	var n := 0
+	tries = 0
+	while n < 60 and tries < 800:
+		tries += 1
+		var p := SWAMP_C + Vector3(rng.randf_range(-24, 24), 0.06, rng.randf_range(-24, 24))
+		if swamp_sd(p) > -2.0:
+			continue
+		n += 1
+		var rr := rng.randf_range(0.22, 0.45)
+		var pad := Util.cyl(rr, rr, 0.012, pad_m, p)
+		pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(pad)
+		if n % 5 == 0:
+			add_child(Util.sphere(0.07, fl_m, p + Vector3(0, 0.05, 0), Vector3(1, 0.6, 1)))
+	# купини: мохові горбки біля краю й на мілині; сухі стовбури стирчать із води
+	var moss := Util.mat(Color(0.22, 0.36, 0.12), 1.0)
+	var dead := Util.mat(Color(0.28, 0.24, 0.2), 0.95)
+	n = 0
+	tries = 0
+	while n < 70 and tries < 1500:
+		tries += 1
+		var p := SWAMP_C + Vector3(rng.randf_range(-27, 27), 0, rng.randf_range(-27, 27))
+		var sd := swamp_sd(p)
+		if sd > 2.0 or sd < -5.0:
+			continue
+		n += 1
+		var tm := Util.sphere(0.5, moss, p + Vector3(0, 0.02, 0), Vector3(rng.randf_range(0.6, 1.2), 0.45, rng.randf_range(0.6, 1.2)))
+		tm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(tm)
+		if n % 9 == 0:
+			var hh := rng.randf_range(2.2, 4.5)
+			var sn := Util.cyl(0.07, 0.16, hh, dead, p + Vector3(0, hh * 0.5, 0), Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2)))
+			add_child(sn)
+	# вода глибша за берег — не пускає: кілька кіл-перешкод по глибокій частині
+	for gx in range(-26, 27, 3):
+		for gz in range(-26, 27, 3):
+			var q := SWAMP_C + Vector3(gx, 0, gz)
+			if swamp_sd(q) < -2.5:
+				_obst.append([q.x, q.z, 2.3, 1.0])
 
 
 func _thicken_east_forest(kinds: Array, heights: Dictionary, chunk: float, buckets: Dictionary) -> void:
@@ -1987,6 +2128,7 @@ func _make_forest(rng: RandomNumberGenerator) -> void:
 		n += 1
 	_thicken_far_forest(kinds, heights, chunk, buckets)
 	_thicken_east_forest(kinds, heights, chunk, buckets)
+	_thicken_north_forest(kinds, chunk, buckets)
 	# зразок кожного виду: меш і як він стоїть у моделі
 	var proto := {}
 	for k in kinds:
@@ -2005,16 +2147,26 @@ func _make_forest(rng: RandomNumberGenerator) -> void:
 			continue
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var dark: bool = _dark_keys.has(key) and pr[2] is StandardMaterial3D
+		mm.use_colors = dark
 		mm.mesh = pr[0]
 		mm.instance_count = list.size()
 		for i in list.size():
 			var it: Array = list[i]
 			var tr := Transform3D(Basis(Vector3.UP, float(it[1])).scaled(Vector3.ONE * float(it[2])), it[0])
 			mm.set_instance_transform(i, tr * (pr[1] as Transform3D))
+			if dark:
+				var dk := 0.42 + 0.14 * fmod(absf(float(it[0].x) * 7.3 + float(it[0].z) * 3.1), 1.0)
+				mm.set_instance_color(i, Color(dk * 0.92, dk, dk * 0.9))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.material_override = pr[2]
-		mmi.visibility_range_end = 170.0
+		if dark:
+			var dm: StandardMaterial3D = (pr[2] as StandardMaterial3D).duplicate()
+			dm.vertex_color_use_as_albedo = true
+			mmi.material_override = dm
+		else:
+			mmi.material_override = pr[2]
+		mmi.visibility_range_end = 230.0 if dark else 170.0
 		mmi.visibility_range_end_margin = 20.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		add_child(mmi)

@@ -349,7 +349,10 @@ void fragment() {
 	vec2 p = wp.xz;
 	// де вода — землі нема: крізь прозору воду видно справжнє дно русла й ставка (world_outer.gd)
 	vec2 wq = abs(p - vec2(-70.0, 31.0)) - vec2(15.0, 8.0);
-	if (abs(p.y - 102.0) < 4.0 || length(max(wq, vec2(0.0))) + min(max(wq.x, wq.y), 0.0) - 6.0 < 0.0) {
+	vec2 sw = p - vec2(-24.0, -394.0);                           // болото в північному лісі (swamp_sd у world_outer.gd)
+	float sa = atan(sw.y, sw.x);
+	float ssd = length(sw) - 18.0 * (1.0 + 0.22 * sin(3.0 * sa + 1.0) + 0.13 * sin(5.0 * sa + 2.0) + 0.09 * sin(2.0 * sa + 0.5));
+	if (abs(p.y - 102.0) < 4.0 || length(max(wq, vec2(0.0))) + min(max(wq.x, wq.y), 0.0) - 6.0 < 0.0 || ssd < 0.0) {
 		discard;
 	}
 	float n = nz(p * 0.18) * 0.55 + nz(p * 0.7) * 0.3 + nz(p * 3.0) * 0.15;
@@ -404,8 +407,23 @@ void fragment() {
 		vec3 floor_c = mix(moss, needles, smoothstep(0.42, 0.62, mn));
 		c = mix(c, floor_c, fm * (1.0 - path));
 	}
+	// північний ліс: темна земля — густий мох, соснові голки, гниле листя; біля болота — бурий намул
+	float nd = length(p - vec2(-30.0, -388.0)) - 80.0 + (nz(p * 0.12) - 0.5) * 16.0;
+	float nm = smoothstep(5.0, -9.0, nd);
+	if (nm > 0.001) {
+		float mn2 = nz(p * 0.28) * 0.6 + nz(p * 1.5) * 0.4;
+		vec3 moss2 = mix(vec3(0.07, 0.17, 0.05), vec3(0.15, 0.27, 0.08), nz(p * 2.1));
+		moss2 *= 0.8 + nz(p * 8.0) * 0.35;
+		float st2 = nz(vec2(p.x * 13.0 + p.y * 3.0, p.y * 2.4 - p.x * 1.1)) * 0.6 + nz(vec2(p.y * 12.0 - p.x * 2.0, p.x * 2.1)) * 0.4;
+		vec3 nee2 = mix(vec3(0.23, 0.14, 0.07), vec3(0.42, 0.28, 0.14), st2);
+		vec3 fl2 = mix(moss2, nee2, smoothstep(0.38, 0.58, mn2));
+		fl2 = mix(fl2, vec3(0.1, 0.07, 0.04), smoothstep(0.62, 0.8, nz(p * 0.6)) * 0.6);
+		float mud = 1.0 - smoothstep(-1.0, 6.0, ssd + (nz(p * 0.9) - 0.5) * 3.0);
+		fl2 = mix(fl2, mix(vec3(0.11, 0.1, 0.05), vec3(0.19, 0.2, 0.07), nz(p * 3.0)), mud);
+		c = mix(c, fl2 * 0.8, nm * (1.0 - path));
+	}
 	float far = smoothstep(160.0, 420.0, length(p - vec2(0.0, 20.0)));
-	ALBEDO = mix(c, far_col, far * 0.7);
+	ALBEDO = mix(c, far_col, far * 0.7 * (1.0 - nm * 0.85));
 	ROUGHNESS = 1.0;
 }
 """

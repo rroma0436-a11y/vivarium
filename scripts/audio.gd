@@ -40,7 +40,7 @@ const POND := Vector3(-70, 0, 31)
 const POND_HALF := Vector2(21.0, 14.0)
 const POND_CORNER := 6.0
 const FOREST_C := Vector3(-30.0, 0, -388.0)
-const FOREST_R := 40.0
+const FOREST_R := 78.0
 const PLOW_FIELD := Rect2(74.0, -18.0, 22.0, 20.0)
 
 
