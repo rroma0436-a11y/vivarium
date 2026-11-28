@@ -930,6 +930,9 @@ func _on_action(name: String) -> void:
 	if name.begins_with("sh_"):
 		_shop_buy(name)
 		return
+	if name.begins_with("pr_"):
+		_priest_do(name)
+		return
 	if name in ["nk_basket_take", "nk_basket_put", "nk_put", "nk_eat"]:
 		_nika_do(name)
 		return
@@ -4710,6 +4713,9 @@ func _shop_open(sd: Dictionary) -> void:
 	var bz = world.outer.bazaar
 	if bz == null or sd.is_empty():
 		return
+	if sd.get("priest", false):
+		_priest_menu(sd)
+		return
 	if not sd.has("shop"):
 		sd["greet_t"] = Time.get_ticks_msec() / 1000.0
 		_girl_face(sd["pos"])
@@ -4734,6 +4740,69 @@ func _shop_open(sd: Dictionary) -> void:
 		items.append(["sh_tack", "Сідло й вуздечка — %d грн" % TACK_PRICE, Color(0.55, 0.4, 0.25)])
 	var title: String = bz.SELLER_NAMES.get(cat, "Ларьок")
 	hud.show_choice("%s — у тебе %d грн" % [title, int(Game.state["coins"])], items, Color(0.85, 0.55, 0.2))
+
+
+# ------------------------------------------------------------------ батюшка в церкві: розмова, молитва, притчі, повчальні історії
+var _priest_sd := {}
+var _parable_last := -1
+var _story_last := -1
+
+
+func _priest_menu(sd: Dictionary) -> void:
+	_priest_sd = sd
+	sd["greet_t"] = Time.get_ticks_msec() / 1000.0
+	_girl_face(sd["pos"])
+	var bz = world.outer.bazaar
+	bz.seller_say(sd["node"], "Мир тобі, дитино!")
+	audio.play("question", -8.0, 1.1)
+	hud.show_choice("Батюшка Павло", [
+		["pr_talk", "Поговорити", Color(0.3, 0.6, 0.75)],
+		["pr_pray", "Прочитати молитву «Отче наш»", Color(0.75, 0.6, 0.25)],
+		["pr_parable", "Розповісти притчу", Color(0.55, 0.45, 0.7)],
+		["pr_story", "Повчальна історія", Color(0.35, 0.6, 0.45)],
+	], Color(0.7, 0.55, 0.25))
+
+
+func _priest_do(id: String) -> void:
+	var sd := _priest_sd
+	var bz = world.outer.bazaar if world and world.outer else null
+	if sd.is_empty() or bz == null or girl == null:
+		return
+	const T := preload("res://scripts/priest_texts.gd")
+	var who := "Батюшка Павло"
+	bz.seller_face(sd, girl.global_position)
+	_girl_face((sd["node"] as Node3D).global_position)
+	audio.play("page", -10.0)
+	var done := func(): bz.seller_talk_end(sd)
+	match id:
+		"pr_talk":
+			var ls: Array = sd.get("lines", [])
+			var line := String(ls[randi() % ls.size()]) if not ls.is_empty() else "Мир вам!"
+			hud.show_dialog("Ніка", "Добрий день, батюшко!", _portrait("Ніка"))
+			hud.show_dialog(who, line, null, done, false)
+			bz.seller_say(sd["node"], line)
+		"pr_pray":
+			hud.show_dialog("Ніка", "Батюшко, прочитайте, будь ласка, молитву.", _portrait("Ніка"))
+			hud.show_dialog(who, "Помолімося. " + T.PRAYER, null, done, false)
+			bz.seller_say(sd["node"], "Отче наш…")
+		"pr_parable":
+			var i := randi() % T.PARABLES.size()
+			if i == _parable_last:
+				i = (i + 1) % T.PARABLES.size()
+			_parable_last = i
+			var p: Array = T.PARABLES[i]
+			hud.show_dialog("Ніка", "Розкажіть мені, будь ласка, притчу.", _portrait("Ніка"))
+			hud.show_dialog(who, "%s\n\n%s" % [p[0], p[1]], null, done, false)
+			bz.seller_say(sd["node"], String(p[0]))
+		"pr_story":
+			var j := randi() % T.STORIES.size()
+			if j == _story_last:
+				j = (j + 1) % T.STORIES.size()
+			_story_last = j
+			var st: Array = T.STORIES[j]
+			hud.show_dialog("Ніка", "Батюшко, розкажіть щось повчальне.", _portrait("Ніка"))
+			hud.show_dialog(who, "%s\n\n%s" % [st[0], st[1]], null, done, false)
+			bz.seller_say(sd["node"], String(st[0]))
 
 
 func _seller_talk(sd: Dictionary) -> void:

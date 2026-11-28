@@ -2082,6 +2082,7 @@ func _church_extras(ch: Node3D, b: Dictionary) -> void:
 	if not sd.is_empty():
 		sd["front"] = ch.global_transform * Vector3(0, 0, 1.3)
 		sd["lines"] = PRIEST_LINES
+		sd["priest"] = true                  # торкання → меню батюшки (main.gd: _priest_menu)
 
 
 func _fence_mats() -> Dictionary:
