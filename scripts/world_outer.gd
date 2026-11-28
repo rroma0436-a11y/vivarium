@@ -1813,6 +1813,8 @@ func _ok_tree(p: Vector3) -> bool:
 		return false
 	if Rect2(28.0, 44.0, 16.0, 14.0).has_point(Vector2(p.x, p.z)):
 		return false                           # комбайн біля поля
+	if Rect2(-56.0, -68.0, 12.0, 164.0).has_point(Vector2(p.x, p.z)) or Rect2(-56.0, -68.0, 36.0, 12.0).has_point(Vector2(p.x, p.z)):
+		return false                           # смуга для комбайна й трактора до пшеничного поля (sanya.gd, TO_WHEAT)
 	return true
 
 

@@ -38,7 +38,7 @@ var _door_want := 0.0
 var _door_spd := 1.6
 var _handle := Vector3.INF                          # ручка дверей (у системі дверей)
 var speed := 0.0
-var reel_on := true
+var reel_on := false      # мотовило крутиться лише коли молотить (harvest_field вмикає) або коли гравець сам запустив
 var auger: Node3D                                   # вивантажувальний шнек (складений уздовж лівого боку, кінцем назад)
 var _auger_k := 0.0
 var _auger_want := 0.0
@@ -306,6 +306,7 @@ func harvest_field(r: Rect2, cut := true, v := 2.6) -> void:
 	var id := _job
 	state = "harvest"
 	cutting = cut
+	reel_on = true
 	var x0 := r.position.x + 2.2
 	var x1 := r.end.x - 2.2
 	var z_s := r.end.y - 3.5
@@ -328,6 +329,7 @@ func harvest_field(r: Rect2, cut := true, v := 2.6) -> void:
 		if k < n - 1:
 			await _drive_to(Vector3(x - step * 0.5, 0, b.z + (-2.4 if north else 2.4)), v * 0.6, 0.8)
 	cutting = false
+	reel_on = false
 	state = "drive"
 	await _stop()
 
@@ -339,9 +341,9 @@ func _process(delta: float) -> void:
 		var ba: Transform3D = _base[auger]
 		auger.transform = Transform3D(Basis(Vector3.UP, PI / 2.0 * ea) * ba.basis, ba.origin)
 	if reel:
-		# мотовило крутиться, коли комбайн їде (і поволі — коли стоїть із заведеним мотором)
+		# мотовило крутиться лише коли молотить (трохи швидше, ніж раніше); інакше стоїть
 		if reel_on:
-			reel.rotate_object_local(Vector3.RIGHT, delta * (0.5 + absf(speed) * 0.6))
+			reel.rotate_object_local(Vector3.RIGHT, delta * (1.2 + absf(speed) * 0.9))
 	if door and absf(_door_k - _door_want) > 0.001:
 		_door_k = move_toward(_door_k, _door_want, delta * _door_spd)
 		var e := _door_k * _door_k * (3.0 - 2.0 * _door_k)
