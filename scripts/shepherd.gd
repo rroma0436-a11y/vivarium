@@ -197,7 +197,7 @@ func _open_sheds() -> void:
 	var my := job
 	var first := true
 	var out: Array = []
-	for d in main.COW_DOORS:
+	for d: Vector3 in main.COW_DOORS:
 		var inside: Array = []
 		for c in main.cows:
 			if c.mode == "inside" and (c.door as Vector3).distance_to(d) < 2.0:
