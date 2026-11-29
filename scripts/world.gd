@@ -1607,9 +1607,16 @@ func door_watch(movers: Array, dt: float) -> void:
 						set_door(n, false, 0.7)
 
 
+var door_roofs := {}                 # двері → дах будівлі, який зникає, поки двері відчинені (видно, що всередині)
+
+
 func set_door(name: String, open: bool, secs := 0.5) -> void:
 	if not doors.has(name):
 		return
+	if door_roofs.has(name):
+		for r in door_roofs[name]:
+			if is_instance_valid(r):
+				(r as Node3D).visible = not open
 	var d: Array = doors[name]
 	var h: Node3D = d[0]
 	var to: float = float(d[1]) + (deg_to_rad(100.0) * float(d[2]) if open else 0.0)

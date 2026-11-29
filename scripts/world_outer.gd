@@ -302,6 +302,8 @@ func _make_farm_buildings() -> void:
 			var box := AABB(Vector3(0.165, -0.252, -0.03), Vector3(0.07, 0.18, 0.205)) if b[0] == "stable" else AABB(Vector3(0.38, -0.362, -0.118), Vector3(0.08, 0.235, 0.236))
 			world.make_house_door(m, box, String(b[4]) + "_door", 3.0, mis[0], true, false)
 			_walk_in_shed(m, String(b[0]), String(b[4]) + "_door")
+			if String(b[0]) == "stable":
+				_stable_cutaway(m, String(b[4]) + "_door")
 
 
 const FARM_FENCE := Rect2(-199.0, 28.0, 71.0, 55.0)    # забір із жердин довкола ферми: x, z, ширина, глибина
@@ -512,6 +514,18 @@ func _make_farm_paths() -> void:
 
 
 var walk_in: Array = []              # стайня й корівник: Ніка заходить усередину ([вузол, коробка в його системі])
+
+
+func _stable_cutaway(m: Node3D, door_name: String) -> void:
+	## Дах стайні вирізаємо окремим шматком: двері відчинені — дах зникає, і камера згори бачить, що робиться всередині.
+	var mis := m.find_children("*", "MeshInstance3D", true, false)
+	if mis.is_empty():
+		return
+	var roof := Models.cut(m, AABB(Vector3(-0.6, -0.04, -0.7), Vector3(1.2, 0.6, 1.4)), 100.0, mis[0] as Node3D)
+	if roof == null:
+		return
+	roof.name = door_name + "_roof"
+	world.door_roofs[door_name] = [roof]
 
 
 func _walk_in_shed(m: Node3D, kind: String, door_name := "") -> void:

@@ -89,6 +89,51 @@ func on_arrived() -> void:
 	await horses_out()
 
 
+const FENCE_W := -199.0                                # західний і східний боки забору ферми (x)
+const FENCE_E := -128.0
+
+
+func _in_fence(p: Vector3) -> bool:
+	return p.x > FENCE_W and p.x < FENCE_E and p.z > FENCE_N and p.z < FENCE_S
+
+
+func _goto(p: Vector3, tol := 1.3) -> void:
+	var my := job
+	await super(p, tol)
+	if job != my or riding != null:
+		return
+	if global_position.distance_to(p) > tol + 1.0:
+		await _unstick(p, tol, my)
+
+
+func _unstick(p: Vector3, tol: float, my: int) -> void:
+	## Застряг біля паркану: іде вздовж нього до найближчих воріт, проходить крізь них і пробує ще раз;
+	## якщо й так не вийшло — просто стає на потрібне місце (щоб не стояти за парканом вічно).
+	var inside_me := _in_fence(global_position)
+	var inside_to := _in_fence(p)
+	if inside_me != inside_to:
+		var outer: Vector3 = global_position if not inside_me else p
+		var north := outer.z < (FENCE_N + FENCE_S) / 2.0
+		var gin: Vector3 = N_IN if north else S_IN
+		var gout: Vector3 = N_OUT if north else S_OUT
+		var seq: Array = [gout, gin] if not inside_me else [gin, gout]
+		for v in seq:
+			for i in 3:
+				await go(v)
+				if job != my:
+					return
+				if global_position.distance_to(v) < 1.5:
+					break
+	for i in 3:
+		await go(p)
+		if job != my:
+			return
+		if global_position.distance_to(p) <= tol + 1.0:
+			return
+	if global_position.distance_to(p) < 14.0:
+		position = Vector3(p.x, position.y, p.z)
+
+
 func _zone(p: Vector3) -> String:
 	if p.z < FENCE_N:
 		return "back"

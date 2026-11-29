@@ -653,6 +653,8 @@ func toast(text: String, secs := 2.5) -> void:
 
 
 func _process(delta: float) -> void:
+	if flight:
+		flight.set_suspended(dialog_open())          # діалог/меню зверху: джойстик, «бігти» й «Меню» не перекривають кнопки
 	if _sky_btn and _sky_btn.visible and Time.get_ticks_msec() / 1000.0 - _sky_seen > 0.3:
 		_sky_btn.visible = false
 	if _big and _big.visible:

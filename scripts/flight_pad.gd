@@ -49,6 +49,16 @@ func _land_rect() -> Rect2:
 	return Rect2(size.x - 390, size.y - 240, 190, 90)
 
 
+var suspended := false            # відкритий діалог чи меню — кнопки не малюються й не ловлять дотики (не закривають «Добре!»)
+
+
+func set_suspended(on: bool) -> void:
+	if on == suspended:
+		return
+	suspended = on
+	reset()
+
+
 func reset() -> void:
 	joy = Vector2.ZERO
 	climb = 0.0
@@ -59,7 +69,7 @@ func reset() -> void:
 
 
 func _input(e: InputEvent) -> void:
-	if not visible:
+	if not visible or suspended:
 		return
 	if not (e is InputEventScreenTouch or e is InputEventScreenDrag):
 		return
@@ -122,6 +132,8 @@ func _set_joy(p: Vector2) -> void:
 
 
 func _draw() -> void:
+	if suspended:
+		return
 	var c := _joy_c()
 	draw_circle(c, JOY_R, Color(1, 1, 1, 0.22))
 	draw_arc(c, JOY_R, 0, TAU, 48, Color(1, 1, 1, 0.75), 4.0, true)
