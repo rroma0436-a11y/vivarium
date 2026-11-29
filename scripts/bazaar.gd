@@ -387,7 +387,7 @@ func _add_folk(id: String, parent: Node3D, at: Vector3, yaw: float, height: floa
 	return sd
 
 
-func seller_say(holder: Node, text := "") -> void:
+func seller_say(holder: Node, text := "", quiet := false) -> void:
 	for s in sellers:
 		if s["node"] == holder:
 			var lb: Label3D = s["label"]
@@ -400,7 +400,7 @@ func seller_say(holder: Node, text := "") -> void:
 				s["next"] = randf_range(6.0, 10.0)
 			elif String(s.get("talk", "")) != "" and s["ap"]:
 				(s["ap"] as AnimationPlayer).play(s["talk"], 0.25)
-			if s.has("voice"):
+			if s.has("voice") and not quiet:
 				Util.speak(s["node"], s["voice"], lb.text)
 
 

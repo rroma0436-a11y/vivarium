@@ -4829,7 +4829,7 @@ func _priest_menu(sd: Dictionary) -> void:
 	sd["greet_t"] = Time.get_ticks_msec() / 1000.0
 	_girl_face(sd["pos"])
 	var bz = world.outer.bazaar
-	bz.seller_say(sd["node"], "Мир тобі, дитино!")
+	bz.seller_say(sd["node"], "Мир тобі, дитино! Що бажаєш?")
 	audio.play("question", -8.0, 1.1)
 	hud.show_choice("Батюшка Павло", [
 		["pr_talk", "Поговорити", Color(0.3, 0.6, 0.75)],
@@ -4856,11 +4856,11 @@ func _priest_do(id: String) -> void:
 			var line := String(ls[randi() % ls.size()]) if not ls.is_empty() else "Мир вам!"
 			hud.show_dialog("Ніка", "Добрий день, батюшко!", _portrait("Ніка"))
 			hud.show_dialog(who, line, null, done, false)
-			bz.seller_say(sd["node"], line)
+			bz.seller_say(sd["node"], line, not preload("res://scripts/priest_voice.gd").ids_for(line).is_empty())
 		"pr_pray":
 			hud.show_dialog("Ніка", "Батюшко, прочитайте, будь ласка, молитву.", _portrait("Ніка"))
 			hud.show_dialog(who, "Помолімося. " + T.PRAYER, null, done, false)
-			bz.seller_say(sd["node"], "Отче наш…")
+			bz.seller_say(sd["node"], "Отче наш…", true)
 		"pr_parable":
 			var i := randi() % T.PARABLES.size()
 			if i == _parable_last:
@@ -4869,7 +4869,7 @@ func _priest_do(id: String) -> void:
 			var p: Array = T.PARABLES[i]
 			hud.show_dialog("Ніка", "Розкажіть мені, будь ласка, притчу.", _portrait("Ніка"))
 			hud.show_dialog(who, "%s\n\n%s" % [p[0], p[1]], null, done, false)
-			bz.seller_say(sd["node"], String(p[0]))
+			bz.seller_say(sd["node"], String(p[0]), true)
 		"pr_story":
 			var j := randi() % T.STORIES.size()
 			if j == _story_last:
@@ -4878,7 +4878,7 @@ func _priest_do(id: String) -> void:
 			var st: Array = T.STORIES[j]
 			hud.show_dialog("Ніка", "Батюшко, розкажіть щось повчальне.", _portrait("Ніка"))
 			hud.show_dialog(who, "%s\n\n%s" % [st[0], st[1]], null, done, false)
-			bz.seller_say(sd["node"], String(st[0]))
+			bz.seller_say(sd["node"], String(st[0]), true)
 
 
 func _seller_talk(sd: Dictionary) -> void:
