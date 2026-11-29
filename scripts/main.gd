@@ -4844,7 +4844,8 @@ func _seller_talk(sd: Dictionary) -> void:
 const GOODS_COLOR := {"sausage": Color(0.55, 0.18, 0.12), "salo": Color(0.96, 0.88, 0.82), "ham": Color(0.82, 0.45, 0.42),
 	"candy": Color(0.95, 0.2, 0.25), "gingerbread": Color(0.6, 0.35, 0.15), "sweets": Color(0.9, 0.6, 0.2), "bread": Color(0.7, 0.42, 0.18),
 	"baton": Color(0.8, 0.52, 0.22), "bun": Color(0.82, 0.55, 0.25), "apple": Color(0.85, 0.18, 0.12), "pear": Color(0.8, 0.78, 0.25),
-	"plum": Color(0.35, 0.15, 0.45)}
+	"plum": Color(0.35, 0.15, 0.45), "cheese": Color(0.96, 0.84, 0.4), "smetana": Color(0.97, 0.97, 0.94), "butter": Color(0.98, 0.9, 0.5),
+	"eggs": Color(0.96, 0.92, 0.84), "milk": Color(0.95, 0.95, 0.92)}
 
 
 func _shop_buy(id: String) -> void:

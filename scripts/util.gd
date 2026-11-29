@@ -325,9 +325,11 @@ const THING_NAMES := {"cup": "кухоль узвару", "apple": "яблучк
 	"bread": "паляницю", "baton": "батон", "sausage": "ковбаску", "salo": "сальце", "ham": "шинку", "candy": "льодяник",
 	"gingerbread": "пряник", "sweets": "цукерки", "milk": "молоко", "axe": "сокиру", "hammer": "молоток", "rake": "граблі",
 	"shovel": "лопату", "fork": "вила", "hoe": "сапу", "broom": "мітлу", "jug": "глечик",
+	"cheese": "сир", "smetana": "сметану", "butter": "масло", "eggs": "яйця", "towel": "вишитий рушник", "kerchief": "хустку", "fabric": "рулон полотна",
 	"honey": "баночку меду", "honeycomb": "медові соти", "carp": "коропа", "pike": "щуку", "taranya": "тараньку",
 	"chamomile": "ромашку", "mint": "м'яту", "thyme": "чебрець"}
 const FOOD := ["cup", "apple", "pear", "plum", "bun", "pie", "bread", "baton", "sausage", "salo", "ham", "candy", "gingerbread", "sweets", "milk",
+	"cheese", "smetana", "butter", "eggs",
 	"honey", "honeycomb", "carp", "pike", "taranya", "chamomile", "mint", "thyme"]
 
 
@@ -390,6 +392,33 @@ static func thing(kind: String) -> Node3D:
 				n.add_child(cyl(0.045, 0.04, 0.1, mat(Color(0.75, 0.45, 0.25), 0.6), Vector3(0, 0.05, 0)))
 		"milk":
 			n.add_child(cyl(0.05, 0.06, 0.18, mat(Color(0.95, 0.95, 0.92), 0.5), Vector3(0, 0.09, 0)))
+		"cheese":
+			n.add_child(cyl(0.07, 0.07, 0.05, mat(Color(0.96, 0.84, 0.4), 0.5), Vector3(0, 0.025, 0)))
+			n.add_child(box(Vector3(0.05, 0.05, 0.05), mat(Color(0.98, 0.9, 0.55), 0.5), Vector3(0.05, 0.075, 0)))
+			sz = Vector3(0.16, 0.12, 0.16)
+		"smetana":
+			n.add_child(cyl(0.055, 0.045, 0.1, mat(Color(0.7, 0.4, 0.25), 0.7), Vector3(0, 0.05, 0)))
+			n.add_child(cyl(0.05, 0.05, 0.012, mat(Color(0.97, 0.97, 0.94), 0.4), Vector3(0, 0.1, 0)))
+		"butter":
+			n.add_child(box(Vector3(0.1, 0.045, 0.06), mat(Color(0.98, 0.9, 0.5), 0.35), Vector3(0, 0.0225, 0)))
+			sz = Vector3(0.12, 0.07, 0.08)
+		"eggs":
+			for i in 3:
+				var a2 := TAU * i / 3.0
+				n.add_child(sphere(0.03, mat(Color(0.96, 0.92, 0.84), 0.5), Vector3(cos(a2) * 0.03, 0.035, sin(a2) * 0.03), Vector3(1, 1.25, 1)))
+			sz = Vector3(0.12, 0.1, 0.12)
+		"towel":
+			n.add_child(box(Vector3(0.26, 0.05, 0.14), mat(Color(0.96, 0.95, 0.9), 0.9), Vector3(0, 0.025, 0)))
+			n.add_child(box(Vector3(0.05, 0.052, 0.142), mat(Color(0.8, 0.15, 0.15), 0.9), Vector3(-0.07, 0.026, 0)))
+			n.add_child(box(Vector3(0.05, 0.052, 0.142), mat(Color(0.8, 0.15, 0.15), 0.9), Vector3(0.07, 0.026, 0)))
+			sz = Vector3(0.28, 0.08, 0.16)
+		"kerchief":
+			n.add_child(box(Vector3(0.18, 0.03, 0.18), mat(Color(0.75, 0.2, 0.3), 0.9), Vector3(0, 0.015, 0)))
+			n.add_child(box(Vector3(0.1, 0.032, 0.1), mat(Color(0.95, 0.8, 0.3), 0.9), Vector3(0, 0.016, 0)))
+			sz = Vector3(0.2, 0.06, 0.2)
+		"fabric":
+			n.add_child(cyl(0.05, 0.05, 0.3, mat(Color(0.88, 0.85, 0.75), 0.95), Vector3(0, 0.05, 0), Vector3(0, 0, 90)))
+			sz = Vector3(0.32, 0.12, 0.12)
 		"honey":
 			n.add_child(cyl(0.045, 0.045, 0.1, mat(Color(0.95, 0.62, 0.1), 0.25), Vector3(0, 0.05, 0)))
 			n.add_child(cyl(0.048, 0.048, 0.02, mat(Color(0.85, 0.85, 0.8), 0.5), Vector3(0, 0.11, 0)))
@@ -482,6 +511,7 @@ const VOICES := {
 	"granny": ["f", 0.9, 0.88], "girl": ["f", 1.3, 1.05],
 	"verka": ["f", 0.85, 0.9], "vasyl": ["m", 0.9, 1.0], "vakula": ["m", 0.8, 0.95], "sanya": ["m", 1.0, 1.05],
 	"tymofii": ["m", 0.85, 0.9], "pavlo": ["m", 0.75, 0.85],
+	"motria": ["f", 1.0, 0.92], "zakhar": ["m", 0.82, 0.92],
 	"bz_sausage": ["f", 0.95, 1.0], "bz_tools": ["m", 0.85, 0.95], "bz_sweets": ["f", 1.1, 1.05], "bz_bread": ["f", 1.0, 0.95],
 	"bz_fruit": ["f", 1.25, 1.05],
 	"vl_orysia": ["f", 1.15, 0.92], "vl_stepan": ["m", 0.78, 0.9], "vl_maryana": ["f", 0.95, 1.0], "vl_oksana": ["f", 1.4, 1.1],
