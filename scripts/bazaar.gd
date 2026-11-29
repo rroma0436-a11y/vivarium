@@ -313,7 +313,8 @@ func _add_folk(id: String, parent: Node3D, at: Vector3, yaw: float, height: floa
 	var idle := ""
 	if ap:
 		Models.give_nika_anims(ap, anims)
-		idle = Models.find_anim(ap, ["idle_0", "idle"])
+		if id != "tymofii":              # власна «Idle_03» Тимофія — безперервне потягування, беремо спокійну Нікину
+			idle = Models.find_anim(ap, ["idle_0", "idle"])
 		if idle == "":
 			idle = String(Models.share_anims(ap, "girl", {"idle": "idle_15"}).get("idle", ""))
 		if idle != "":
@@ -933,8 +934,9 @@ const CHURCH_FROM := 7.0
 const CHURCH_TO := 9.0
 const SUN_WORK := 10.5
 const CHURCH_WOMEN := ["sweets", "fruit", "herbs"]       # хто з продавців — жінки
-const CHURCH_SEATS := [Vector2(-2.3, 1.455), Vector2(2.3, 1.455), Vector2(-2.3, 2.435), Vector2(2.3, 2.435),
-	Vector2(-3.4, 1.455), Vector2(3.4, 1.455)]            # центри місць на лавах (x, z у системі церкви): 2-й і 3-й ряди
+const CHURCH_SEATS := [Vector2(-4.1, 1.455), Vector2(4.1, 1.455), Vector2(-4.1, 2.435), Vector2(4.1, 2.435),
+	Vector2(-3.1, 1.455), Vector2(3.1, 1.455), Vector2(-3.1, 2.435), Vector2(3.1, 2.435),
+	Vector2(-2.1, 1.455), Vector2(2.1, 1.455), Vector2(-2.1, 2.435), Vector2(2.1, 2.435)]            # центри місць на лавах (x, z у системі церкви): 2-й і 3-й ряди
 const SERMON_LINES := ["Брати й сестри! Любіть одне одного, як любить нас Господь.", "Не збирайте скарбів на землі — збирайте добрі діла.",
 	"Хто просить — тому дайте, хто стукає — тому відчиніть.", "Милосердя — то найкраща молитва.", "Не судіть — і вас не судитимуть.",
 	"Шануйте батька й матір, і буде вам добре на землі.", "Дякуйте за хліб щоденний — і хліб не переведеться в хаті.",
@@ -1244,6 +1246,12 @@ func _church_approach(s: Dictionary) -> Array:
 
 func _church_path(s: Dictionary) -> Array:
 	## З хати до церкви: з порога — на вулицю, повз ларьки — і на службу.
+	if s.has("vl"):
+		var q: Array = ((s["route"] as Dictionary)["pts"] as Array).duplicate()
+		q.reverse()
+		q.append_array(_vl_to_aisle(s))
+		q.append_array(_church_inner(int(s["seat"])))
+		return q
 	var p: Array = ((s["route"] as Dictionary)["pts"] as Array).slice(2)
 	p.reverse()
 	p.append_array(_church_approach(s))
@@ -1254,6 +1262,20 @@ func _church_path(s: Dictionary) -> Array:
 func _church_home_path(s: Dictionary) -> Array:
 	## З церкви додому: тією ж дорогою; удома сяде за стіл (або ляже).
 	var R: Dictionary = s["route"]
+	if s.has("vl"):
+		var q: Array = _church_inner(int(s["seat"]))
+		q.reverse()
+		var a: Array = _vl_to_aisle(s)
+		a.reverse()
+		q.append_array(a)
+		q.append_array((R["pts"] as Array).duplicate())
+		if R.has("sit_at"):
+			q.append(R["sit_at"])
+			s["after"] = "sit"
+		else:
+			q.append(R["bed_side"])
+			s["after"] = "lie"
+		return q
 	var p: Array = _church_inner(int(s["seat"]))
 	p.reverse()
 	var ap: Array = _church_approach(s)
@@ -1321,7 +1343,12 @@ func _routine(s: Dictionary, delta: float) -> void:
 					house_light(s.get("house"), true)
 		"stall":
 			if not work:
+				s["guest"] = null
 				_go(s, _home_path(s), "home")
+			elif s.has("vl"):
+				_vl_idle(s, delta)
+		"buy", "chat":
+			_vl_act(s, delta)
 		"sit":
 			if _church_time(s, h):
 				_stand_up(s, _church_path(s), "church")
@@ -1394,6 +1421,12 @@ func _walk_step(s: Dictionary, delta: float) -> void:
 				_at_stall(s)
 			"church":
 				_church_sit(s)
+			"retstreet":
+				_at_stall(s)
+			"market":
+				_vl_arrive_market(s)
+			"visit", "meet":
+				_vl_start_chat(s)
 			_:
 				if String(s.get("after", "lie")) == "sit":
 					_sit_down(s)
@@ -2627,6 +2660,13 @@ func _make_villagers() -> void:
 		sd["yaw0"] = yaw0
 		sd["st"] = ""
 		sd["off"] = 1.0 + k * 0.15              # виходять на вулицю й ідуть додому трохи пізніше за продавців
+		sd["vl"] = true
+		sd["church"] = true                     # у неділю — на службу (місця на широких лавах вистачає всім)
+		var seat_n := 0
+		for o in sellers:
+			if o.has("seat"):
+				seat_n += 1
+		sd["seat"] = seat_n % CHURCH_SEATS.size()
 		var ap: AnimationPlayer = sd["ap"]
 		sd["walk"] = Models.find_anim(ap, ["walking", "walk"])
 		sd["sit_anim"] = Models.find_anim(ap, ["stand_to_sit"])
@@ -2636,3 +2676,182 @@ func _make_villagers() -> void:
 		if ap and String(sd["sit_anim"]) != "":
 			ap.get_animation(sd["sit_anim"]).loop_mode = Animation.LOOP_NONE
 		k += 1
+
+
+# ------------------------------------------------------------------ двійники: базар, сусіди, посиденьки
+const VL_GAP_X := 7.25            # щілина між першим і другим ларьками: з-за хат — у прохід (хати стоять обабіч, тин не заважає)
+const VL_AISLE_Z := 3.16          # вісь проходу між рядами ларьків
+const VL_CHAT := ["Як ваші справи?", "Гарний сьогодні день!", "На базарі казали, що ввечері буде дощ.", "Біжу, у печі вже пироги!",
+	"Та що ви кажете!", "Дітвора знову бігає по вулиці.", "Ото погода — тільки б сіно сушити!", "Заходьте в гості, чай із травами заварю."]
+
+
+func _vl_to_aisle(s: Dictionary) -> Array:
+	var z0: float = (s["stall_p"] as Vector3).z
+	return [Vector3(VL_GAP_X, 0, z0), Vector3(VL_GAP_X, 0, VL_AISLE_Z)]
+
+
+func _vl_say(s: Dictionary, text: String) -> void:
+	if not (s["model"] as Node3D).visible:
+		return
+	var lb: Label3D = s["label"]
+	lb.text = text
+	lb.visible = true
+	s["left"] = 3.0
+	_play(s, String(s.get("talk", "")), 0.25)
+
+
+func _vl_calm(s: Dictionary) -> void:
+	## Договорив — знову стоїть спокійно.
+	var ap: AnimationPlayer = s["ap"]
+	var tk := String(s.get("talk", ""))
+	if ap and tk != "" and float(s["left"]) <= 0.0 and ap.current_animation == tk:
+		_play(s, String(s.get("idle", "")), 0.3)
+
+
+func _vl_face(s: Dictionary, p: Vector3) -> void:
+	var hn: Node3D = s["node"]
+	var d := p - hn.position
+	if Vector2(d.x, d.z).length() > 0.05:
+		hn.rotation.y = lerp_angle(hn.rotation.y, atan2(d.x, d.z), 0.15)
+
+
+func _vl_talk(s: Dictionary, delta: float) -> void:
+	s["chat_t"] = float(s.get("chat_t", 0.0)) - delta
+	if float(s["chat_t"]) <= 0.0:
+		s["chat_t"] = randf_range(5.0, 9.0)
+		_vl_say(s, String(VL_CHAT[randi() % VL_CHAT.size()]))
+
+
+func _vl_go(s: Dictionary, trip: Array, goal: String) -> void:
+	s["trip"] = trip
+	_go(s, trip.slice(1), goal)
+
+
+func _vl_back(s: Dictionary) -> void:
+	var p: Array = (s["trip"] as Array).duplicate()
+	p.reverse()
+	s["partner"] = null
+	_go(s, p.slice(1), "retstreet")
+
+
+func _vl_idle(s: Dictionary, delta: float) -> void:
+	## Стоїть на вулиці біля хвіртки; час від часу йде на базар, до сусіда чи на посиденьки. Гість у нього — розмовляє.
+	_vl_calm(s)
+	var g = s.get("guest")
+	if g != null:
+		var gd: Dictionary = g
+		var gs := String(gd.get("st", ""))
+		if gs == "chat":
+			_vl_face(s, (gd["node"] as Node3D).position)
+			_vl_talk(s, delta)
+			return
+		if gs == "walk" and String(gd.get("goal", "")) == "visit":
+			return                                   # гість іще йде — чекає
+		s["guest"] = null
+		_upright(s, s["stall_p"], float(s["yaw0"]))
+		_play(s, String(s.get("idle", "")), 0.3)
+	s["act_t"] = float(s.get("act_t", randf_range(15.0, 50.0))) - delta
+	if float(s["act_t"]) > 0.0:
+		return
+	s["act_t"] = randf_range(50.0, 120.0)
+	var mates: Array = []
+	for o in sellers:
+		if o.has("vl") and o["node"] != s["node"] and String(o.get("st", "")) == "stall" and o.get("guest") == null:
+			if (o["stall_p"] as Vector3).distance_to(s["stall_p"]) < 45.0:
+				mates.append(o)
+	var r := randf()
+	if r < 0.45 or mates.is_empty():
+		_vl_market(s)
+	elif r < 0.75:
+		_vl_visit(s, mates[randi() % mates.size()])
+	else:
+		_vl_meet(s, mates[randi() % mates.size()])
+
+
+func _vl_market(s: Dictionary) -> void:
+	var cands: Array = []
+	for o in sellers:
+		if o.has("shop") and o.has("stall_p") and String(o.get("st", "")) == "stall":
+			cands.append(o)
+	if cands.is_empty():
+		return
+	var t: Dictionary = cands[randi() % cands.size()]
+	var sp: Vector3 = t["stall_p"]
+	var fr := Vector3(sp.x, 0, sp.z + (1.75 if sp.z < VL_AISLE_Z else -1.75))
+	var st0: Vector3 = s["stall_p"]
+	s["target"] = t
+	_vl_go(s, [st0, Vector3(VL_GAP_X, 0, st0.z), Vector3(VL_GAP_X, 0, VL_AISLE_Z), Vector3(fr.x, 0, VL_AISLE_Z), fr], "market")
+
+
+func _vl_visit(s: Dictionary, b: Dictionary) -> void:
+	var a0: Vector3 = s["stall_p"]
+	var b0: Vector3 = b["stall_p"]
+	var d := a0 - b0
+	d.y = 0.0
+	s["partner"] = b
+	b["guest"] = s
+	_vl_go(s, [a0, b0 + d.normalized() * 1.5], "visit")
+
+
+func _vl_meet(s: Dictionary, b: Dictionary) -> void:
+	## Обоє виходять назустріч і зупиняються посередині вулиці побалакати.
+	var a0: Vector3 = s["stall_p"]
+	var b0: Vector3 = b["stall_p"]
+	var m := (a0 + b0) * 0.5
+	var d := b0 - a0
+	d.y = 0.0
+	d = d.normalized()
+	s["partner"] = b
+	b["partner"] = s
+	_vl_go(s, [a0, m - d * 0.8], "meet")
+	_vl_go(b, [b0, m + d * 0.8], "meet")
+
+
+func _vl_arrive_market(s: Dictionary) -> void:
+	s["st"] = "buy"
+	s["act_t"] = 6.0
+	s["stage"] = 0
+	s["pos"] = (s["node"] as Node3D).global_position
+	_play(s, String(s.get("idle", "")), 0.3)
+
+
+func _vl_start_chat(s: Dictionary) -> void:
+	s["st"] = "chat"
+	s["act_t"] = randf_range(18.0, 30.0)
+	s["chat_t"] = randf_range(0.5, 2.5)
+	s["pos"] = (s["node"] as Node3D).global_position
+	_play(s, String(s.get("idle", "")), 0.3)
+
+
+func _vl_act(s: Dictionary, delta: float) -> void:
+	## На базарі біля ларька (вітається, купує, дякує) або на розмові; потім іде назад.
+	_vl_calm(s)
+	s["act_t"] = float(s["act_t"]) - delta
+	var a: float = s["act_t"]
+	if String(s["st"]) == "buy":
+		var t: Dictionary = s["target"]
+		_vl_face(s, (t["node"] as Node3D).position)
+		var stage: int = s["stage"]
+		if stage == 0:
+			s["stage"] = 1
+			_vl_say(s, "Добрий день! Що сьогодні свіженького?")
+		elif stage == 1 and a < 4.0:
+			s["stage"] = 2
+			var goods: Array = GOODS.get(String(t.get("shop", "")), [])
+			if not goods.is_empty() and not is_away(t):
+				var g: Array = goods[randi() % goods.size()]
+				seller_give(t)
+				seller_say(t["node"], "%s — %d грн. Бери!" % [String(g[0]), int(g[1])])
+		elif stage == 2 and a < 2.0:
+			s["stage"] = 3
+			_vl_say(s, "Дякую, гарного дня!")
+		elif a <= 0.0:
+			_vl_back(s)
+	else:
+		var p = s.get("partner")
+		if p != null:
+			var pd: Dictionary = p
+			_vl_face(s, (pd["node"] as Node3D).position)
+		_vl_talk(s, delta)
+		if a <= 0.0:
+			_vl_back(s)
