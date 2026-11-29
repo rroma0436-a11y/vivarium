@@ -360,7 +360,8 @@ func _test_drive(m: Array) -> void:
 		v._job += 1
 		v.driver = self
 		v.state = "drive"
-	v.say("Тр-р-р-р!" if m[0] == "tractor" else "Ур-р-р-р!", 1.5)
+	if v.has_method("say"):
+		v.say("Тр-р-р-р!" if m[0] == "tractor" else "Ур-р-р-р!", 1.5)
 	_sound("metal_drop")
 	await wait(1.2)
 	for p in route:
