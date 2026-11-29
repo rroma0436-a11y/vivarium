@@ -153,6 +153,7 @@ func build() -> void:
 	_collect_roads()
 	_add_sheds()
 	_setup_routes()
+	_make_villagers()
 
 
 func _add_sheds() -> void:
@@ -230,7 +231,7 @@ func _body(nm: String, layer: int) -> StaticBody3D:
 	return b
 
 
-func _add_seller(file: String, at: Vector2, words: String) -> void:
+func _add_seller(file: String, at: Vector2, words: String, solid := true) -> void:
 	if not ResourceLoader.exists(DIR % file):
 		return
 	var holder := Node3D.new()
@@ -286,19 +287,20 @@ func _add_seller(file: String, at: Vector2, words: String) -> void:
 	lb.visible = false
 	lb.no_depth_test = true
 	holder.add_child(lb)
-	var cyl := CollisionShape3D.new()
-	var cs := CylinderShape3D.new()
-	cs.radius = 0.22
-	cs.height = 1.6
-	cyl.shape = cs
-	walls.add_child(cyl)
-	cyl.global_position = pos + Vector3(0, 0.8, 0)
+	if solid:
+		var cyl := CollisionShape3D.new()
+		var cs := CylinderShape3D.new()
+		cs.radius = 0.22
+		cs.height = 1.6
+		cyl.shape = cs
+		walls.add_child(cyl)
+		cyl.global_position = pos + Vector3(0, 0.8, 0)
 	sellers.append({"node": holder, "ap": ap, "model": m, "pos": pos, "label": lb, "left": 0.0, "words": words,
 		"rich": ap != null and ap.has_animation("Give"), "next": randf_range(4.0, 8.0), "idle": idle, "h": 1.7,
 		"talk": String(anims.get("talk", ""))})
 
 
-func _add_folk(id: String, parent: Node3D, at: Vector3, yaw: float, height: float, words: String) -> Dictionary:
+func _add_folk(id: String, parent: Node3D, at: Vector3, yaw: float, height: float, words: String, solid := true) -> Dictionary:
 	## Мешканець-модель із Meshy (assets/models/<id>.glb), що стоїть на своєму місці: продавець у ларьку чи священник у церкві.
 	var holder := Models.spawn(parent, id, height)
 	if holder == null:
@@ -334,13 +336,14 @@ func _add_folk(id: String, parent: Node3D, at: Vector3, yaw: float, height: floa
 	lb.visible = false
 	lb.no_depth_test = true
 	holder.add_child(lb)
-	var cyl := CollisionShape3D.new()
-	var cs := CylinderShape3D.new()
-	cs.radius = 0.22
-	cs.height = 1.6
-	cyl.shape = cs
-	walls.add_child(cyl)
-	cyl.global_position = holder.global_position + Vector3(0, 0.8, 0)
+	if solid:
+		var cyl := CollisionShape3D.new()
+		var cs := CylinderShape3D.new()
+		cs.radius = 0.22
+		cs.height = 1.6
+		cyl.shape = cs
+		walls.add_child(cyl)
+		cyl.global_position = holder.global_position + Vector3(0, 0.8, 0)
 	var sd := {"node": holder, "ap": ap, "model": m, "pos": holder.global_position, "label": lb, "left": 0.0, "words": words,
 		"rich": false, "next": 0.0, "idle": idle, "talk": String(anims.get("talk", "")), "voice": id, "h": height}
 	sellers.append(sd)
@@ -1021,7 +1024,7 @@ func _rl(n: Node3D, p: Vector3) -> Vector3:
 	return root.to_local(n.global_transform * p)
 
 
-func _home_route(stall: Node3D, house: Node3D, height: float) -> Dictionary:
+func _home_route(stall: Node3D, house: Node3D, height: float, side := 0.0) -> Dictionary:
 	var nm := String(house.name)
 	var door := house.get_node_or_null(nm + "_Двері") as MeshInstance3D
 	var gate := house.get_node_or_null(nm + "_Калітка") as MeshInstance3D
@@ -1029,8 +1032,10 @@ func _home_route(stall: Node3D, house: Node3D, height: float) -> Dictionary:
 	var bed := house.get_node_or_null(nm + "_Ліжко") as MeshInstance3D
 	var chair := house.get_node_or_null(nm + "_Стілець_3") as MeshInstance3D
 	var table := house.get_node_or_null(nm + "_Стіл") as MeshInstance3D
-	var sdoor := stall.get_parent().get_node_or_null(String(stall.name) + "_Двері") as MeshInstance3D
-	if door == null or gate == null or wn == null or bed == null or sdoor == null:
+	var sdoor: MeshInstance3D = null
+	if stall != null:
+		sdoor = stall.get_parent().get_node_or_null(String(stall.name) + "_Двері") as MeshInstance3D
+	if door == null or gate == null or wn == null or bed == null or (stall != null and sdoor == null):
 		return {}
 	var rb := root.global_transform.basis.inverse()
 	var flat := func(v: Vector3) -> Vector3: return Vector3(v.x, 0, v.z)
@@ -1045,21 +1050,28 @@ func _home_route(stall: Node3D, house: Node3D, height: float) -> Dictionary:
 	var hc: Vector3 = flat.call(_rl(wn, wb.get_center()))
 	var dc: Vector3 = flat.call(_rl(door, door.get_aabb().get_center()))
 	var gc: Vector3 = flat.call(_rl(gate, gate.get_aabb().get_center()))
-	var sdc: Vector3 = flat.call(_rl(sdoor, sdoor.get_aabb().get_center()))
-	var scen: Vector3 = flat.call(_rl(stall, stall.get_aabb().get_center()))
-	var sout := Vector3(0, 0, signf(sdc.z - scen.z) if absf(sdc.z - scen.z) > 0.01 else 1.0)
 	var up := Vector3(0, fy, 0)
 	var gout: Vector3 = gc + front * 2.0
-	var pts: Array = [
-		sdc - sout * 0.55,                 # у ларьку біля дверей
-		sdc + sout * 1.3,                  # вийшов із ларька
-		Vector3(sdc.x, 0, gout.z),         # на вулиці
-		gout,                              # перед калиткою
-		gc - front * 1.2,                  # у дворі
-		dc + front * 3.0,                  # перед ганком
-		dc + front * 0.6 + up,             # на ганку біля дверей
-		dc - front * 0.9 + up,             # у хаті
-	]
+	var pts: Array
+	var start := Vector3.ZERO
+	if stall != null:
+		var sdc: Vector3 = flat.call(_rl(sdoor, sdoor.get_aabb().get_center()))
+		var scen: Vector3 = flat.call(_rl(stall, stall.get_aabb().get_center()))
+		var sout := Vector3(0, 0, signf(sdc.z - scen.z) if absf(sdc.z - scen.z) > 0.01 else 1.0)
+		pts = [
+			sdc - sout * 0.55,                 # у ларьку біля дверей
+			sdc + sout * 1.3,                  # вийшов із ларька
+			Vector3(sdc.x, 0, gout.z),         # на вулиці
+			gout,                              # перед калиткою
+			gc - front * 1.2,                  # у дворі
+			dc + front * 3.0,                  # перед ганком
+			dc + front * 0.6 + up,             # на ганку біля дверей
+			dc - front * 0.9 + up,             # у хаті
+		]
+	else:
+		# мешканець задньої вулиці (без ларька): удень стоїть на вулиці збоку від хвіртки
+		start = gout + front * 0.8 + Vector3(-front.z, 0, front.x) * side
+		pts = [start, gout, gc - front * 1.2, dc + front * 3.0, dc + front * 0.6 + up, dc - front * 0.9 + up]
 	# ліжко: довга вісь, голова — біля стіни (дальший від середини хати кінець)
 	var bb := bed.get_aabb()
 	var along := Vector3(0, 0, 1) if bb.size.z >= bb.size.x else Vector3(1, 0, 0)
@@ -1074,7 +1086,7 @@ func _home_route(stall: Node3D, house: Node3D, height: float) -> Dictionary:
 	if side.dot(hc - bc) < 0.0:
 		side = -side
 	var top: float = _rl(bed, Vector3(0, bb.position.y + 0.56, 0)).y
-	var r := {"pts": pts, "fy": fy,
+	var r := {"pts": pts, "fy": fy, "front": front, "start": start,
 		"bed_side": bc + side * (half_w + 0.45) + up,
 		"bed_root": bc - head * minf(height * 0.5, half_l - 0.02) + Vector3(0, top + 0.1, 0),
 		"bed_yaw": atan2(-head.x, -head.z)}
@@ -2480,3 +2492,147 @@ func sell_tack() -> void:
 	tack_sold = true
 	for g in tack_goods:
 		(g as Node3D).visible = false
+
+
+# ------------------------------------------------------------------ задні вулиці: двійники продавців
+## У другому ряду хат (позаду хат продавців) поселено «двійників» базарних продавців: та сама постать, але інший колір одягу
+## і трохи інший зріст. Удень стоять на вулиці біля своєї хвіртки, увечері йдуть додому й лягають, зранку виходять — як продавці.
+## Торкнись — скажуть репліку. Ларька в них немає (купити нічого).
+const VILLAGERS := [
+	{"kind": "file", "src": "bz_seller_bread", "hut": "Хата_03", "scale": 0.97, "hue": 0.33, "sat": 1.05, "val": 1.0, "turn": 0.5, "side": 1.6, "voice": "vl_orysia",
+		"lines": ["Добрий день, Ніко! Я Орися, тутешня. Вранці так смачно пахне хлібом із базару!", "Я вдома господарюю: борщ, вареники, а діти — по двору.", "Заходь до нас на чай, поки сонечко не сіло!"]},
+	{"kind": "file", "src": "bz_seller_m1", "hut": "Хата_02", "scale": 1.04, "hue": 0.5, "sat": 0.9, "val": 0.95, "turn": -0.4, "side": -1.6, "voice": "vl_stepan",
+		"lines": ["Здоров, Ніко! Я Степан. Стріху лагодив, а тепер відпочиваю.", "Чуєш, вітер піднявся? Буде дощ — по колінах чую.", "Господаря по руках видно, а не по словах."]},
+	{"kind": "file", "src": "bz_seller_w2", "hut": "Хата", "scale": 0.95, "hue": 0.18, "sat": 1.0, "val": 1.08, "turn": 0.3, "side": 1.6, "voice": "vl_maryana",
+		"lines": ["Добрий день, Ніко! Я Мар'яна. Пряники пекла — хоч понюхай!", "Дітвора бігає, а я хоч на хвилинку присіла.", "Гарна в нас вулиця, правда? Тиха, затишна."]},
+	{"kind": "file", "src": "bz_seller_girl", "hut": "Хата_Зелена", "scale": 0.97, "hue": 0.7, "sat": 1.1, "val": 1.0, "turn": -0.5, "side": -1.6, "voice": "vl_oksana",
+		"lines": ["Привіт, Ніко! Я Оксана. Допомагаю мамі по господарству.", "Коли яблуні цвітуть — на всю вулицю пахне!", "Гралася б із тобою, та ще посуд мити…"]},
+	{"kind": "file", "src": "bz_seller_bread", "hut": "Хата_Зелена_02", "scale": 1.02, "hue": 0.62, "sat": 0.9, "val": 1.1, "turn": 0.4, "side": 1.6, "voice": "vl_hanna",
+		"lines": ["Добрий вечір, Ніко! Я Ганна. Хліб пеку у своїй печі.", "Піч у хаті — найголовніша: і гріє, і годує.", "Заходь у гості, чаю з травами заварю."]},
+	{"kind": "folk", "src": "verka", "hut": "Хата_Зелена_03", "h": 1.52, "scale": 0.95, "hue": 0.4, "sat": 1.0, "val": 1.0, "turn": -0.3, "side": -1.6, "voice": "vl_yavdokha",
+		"lines": ["Доброго здоров'я, дитино! Я Явдоха, травами лікую.", "Ромашка — від нервів, чебрець — від кашлю. Запам'ятай!", "Трави збирай до півдня, поки роса не зійшла."]},
+	{"kind": "folk", "src": "vakula", "hut": "Хата_Зелена_04", "h": 1.85, "scale": 1.03, "hue": 0.78, "sat": 0.95, "val": 1.05, "turn": 0.5, "side": 1.6, "voice": "vl_levko",
+		"lines": ["Здоров був, Ніко! Я Левко. На річку збираюся, рибки наловити.", "Риба любить тишу. І терплячих.", "Як щось зловлю — тебе пригощу!"]},
+	{"kind": "folk", "src": "tymofii", "hut": "Хата_Зелена_05", "h": 1.63, "scale": 0.96, "hue": 0.28, "sat": 1.0, "val": 0.95, "turn": -0.4, "side": -1.6, "voice": "vl_opanas",
+		"lines": ["Доброго дня, Ніко! Я Опанас, бджіл доглядаю.", "Коли бджоли гудуть спокійно — і на душі спокійно.", "Меду хочеш? Липовий — як сонце в ложці!"]},
+]
+const TINT_CODE := """shader_type spatial;
+render_mode %s;
+uniform sampler2D tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform vec4 base_col = vec4(1.0);
+uniform float hue_shift = 0.0;
+uniform float sat_mul = 1.0;
+uniform float val_mul = 1.0;
+uniform float rough = 0.85;
+uniform float metal = 0.0;
+
+vec3 rgb2hsv(vec3 c) {
+	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+	float d = q.x - min(q.w, q.y);
+	float e = 1.0e-10;
+	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 hsv2rgb(vec3 c) {
+	vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+	vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+	return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+void fragment() {
+	vec3 c = texture(tex, UV).rgb * base_col.rgb;
+	vec3 h = rgb2hsv(c);
+	float hue_d = min(h.x, 1.0 - h.x);
+	float skin = (1.0 - smoothstep(0.07, 0.13, hue_d)) * smoothstep(0.08, 0.16, h.y) * (1.0 - smoothstep(0.62, 0.78, h.y)) * smoothstep(0.30, 0.42, h.z);
+	vec3 n = vec3(fract(h.x + hue_shift), clamp(h.y * sat_mul, 0.0, 1.0), clamp(h.z * val_mul, 0.0, 1.0));
+	c = mix(hsv2rgb(n), c, skin);
+	ALBEDO = pow(c, vec3(2.2));
+	ROUGHNESS = rough;
+	METALLIC = metal;
+}
+"""
+static var _tint_shaders := {}
+
+
+func _tint_shader(two_sided: bool) -> Shader:
+	if not _tint_shaders.has(two_sided):
+		var sh := Shader.new()
+		sh.code = TINT_CODE % ("cull_disabled" if two_sided else "cull_back")
+		_tint_shaders[two_sided] = sh
+	return _tint_shaders[two_sided]
+
+
+func _tint_model(m: Node3D, hue: float, sat: float, val: float) -> void:
+	## Перефарбовує одяг: зсув відтінку текстури (шкіра не змінюється, бо її колір обходиться маскою).
+	for n in m.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var bm := mi.get_active_material(i) as BaseMaterial3D
+			if bm == null:
+				continue
+			var sm := ShaderMaterial.new()
+			sm.shader = _tint_shader(bm.cull_mode == BaseMaterial3D.CULL_DISABLED)
+			if bm.albedo_texture != null:
+				sm.set_shader_parameter("tex", bm.albedo_texture)
+			sm.set_shader_parameter("base_col", bm.albedo_color)
+			sm.set_shader_parameter("hue_shift", hue)
+			sm.set_shader_parameter("sat_mul", sat)
+			sm.set_shader_parameter("val_mul", val)
+			sm.set_shader_parameter("rough", bm.roughness)
+			sm.set_shader_parameter("metal", bm.metallic)
+			mi.set_surface_override_material(i, sm)
+
+
+func _make_villagers() -> void:
+	var hs: Node = root.get_node_or_null("bz_houses")
+	if hs == null:
+		return
+	var k := 0
+	for v in VILLAGERS:
+		var house := hs.get_node_or_null(String(v["hut"])) as Node3D
+		if house == null:
+			continue
+		var sc: float = v["scale"]
+		var r := _home_route(null, house, 1.7 * sc, float(v["side"]))
+		if r.is_empty():
+			continue
+		var start: Vector3 = r["start"]
+		var fr: Vector3 = r["front"]
+		var lines: Array = v["lines"]
+		var n0 := sellers.size()
+		if String(v["kind"]) == "file":
+			_add_seller(String(v["src"]), Vector2(start.x, -start.z), String(lines[0]), false)
+		else:
+			_add_folk(String(v["src"]), root, start, 0.0, float(v["h"]), String(lines[0]), false)
+		if sellers.size() == n0:
+			continue
+		var sd: Dictionary = sellers[sellers.size() - 1]
+		var hn: Node3D = sd["node"]
+		if String(v["kind"]) == "file":
+			hn.scale = Vector3.ONE * sc
+		_tint_model(sd["model"], float(v["hue"]), float(v["sat"]), float(v["val"]))
+		var yaw0 := atan2(fr.x, fr.z) + float(v["turn"])
+		hn.position = start
+		hn.rotation.y = yaw0
+		sd["lines"] = lines
+		sd["voice"] = String(v["voice"])
+		sd["h"] = 1.7 * sc
+		sd["route"] = r
+		sd["house"] = house
+		sd["stall_p"] = start
+		sd["yaw0"] = yaw0
+		sd["st"] = ""
+		sd["off"] = 1.0 + k * 0.15              # виходять на вулицю й ідуть додому трохи пізніше за продавців
+		var ap: AnimationPlayer = sd["ap"]
+		sd["walk"] = Models.find_anim(ap, ["walking", "walk"])
+		sd["sit_anim"] = Models.find_anim(ap, ["stand_to_sit"])
+		sd["stand_anim"] = Models.find_anim(ap, ["sit_to_stand"])
+		if ap and String(sd["walk"]) != "":
+			Models.set_loop(ap, [sd["walk"]])
+		if ap and String(sd["sit_anim"]) != "":
+			ap.get_animation(sd["sit_anim"]).loop_mode = Animation.LOOP_NONE
+		k += 1
