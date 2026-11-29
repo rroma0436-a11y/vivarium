@@ -1024,7 +1024,7 @@ func _rl(n: Node3D, p: Vector3) -> Vector3:
 	return root.to_local(n.global_transform * p)
 
 
-func _home_route(stall: Node3D, house: Node3D, height: float, side := 0.0) -> Dictionary:
+func _home_route(stall: Node3D, house: Node3D, height: float, street_side := 0.0) -> Dictionary:
 	var nm := String(house.name)
 	var door := house.get_node_or_null(nm + "_Двері") as MeshInstance3D
 	var gate := house.get_node_or_null(nm + "_Калітка") as MeshInstance3D
@@ -1070,7 +1070,7 @@ func _home_route(stall: Node3D, house: Node3D, height: float, side := 0.0) -> Di
 		]
 	else:
 		# мешканець задньої вулиці (без ларька): удень стоїть на вулиці збоку від хвіртки
-		start = gout + front * 0.8 + Vector3(-front.z, 0, front.x) * side
+		start = gout + front * 0.8 + Vector3(-front.z, 0, front.x) * street_side
 		pts = [start, gout, gc - front * 1.2, dc + front * 3.0, dc + front * 0.6 + up, dc - front * 0.9 + up]
 	# ліжко: довга вісь, голова — біля стіни (дальший від середини хати кінець)
 	var bb := bed.get_aabb()
