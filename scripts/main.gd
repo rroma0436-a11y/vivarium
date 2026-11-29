@@ -795,7 +795,7 @@ func _tap_object(kind: String) -> void:
 		"bz_seller", "bz_shop":
 			if world.outer.bazaar and hit_node:
 				var sd := _seller_dict(hit_node, hit_area)
-				if _ctl_girl and not sd.is_empty() and girl.global_position.distance_to((sd["node"] as Node3D).global_position if world.outer.bazaar.is_away(sd) else sd["front"]) < 2.5:
+				if _ctl_girl and not sd.is_empty() and girl.global_position.distance_to((sd["node"] as Node3D).global_position if (world.outer.bazaar.is_away(sd) or not sd.has("front")) else sd["front"]) < 2.5:
 					_shop_open(sd)
 				elif not sd.is_empty():
 					world.outer.bazaar.seller_say(sd["node"])
@@ -932,6 +932,9 @@ func _on_action(name: String) -> void:
 		return
 	if name.begins_with("pr_"):
 		_priest_do(name)
+		return
+	if name.begins_with("kd_"):
+		_kid_do(name)
 		return
 	if name in ["nk_basket_take", "nk_basket_put", "nk_put", "nk_eat"]:
 		_nika_do(name)
@@ -1284,6 +1287,9 @@ func _map_markers() -> Array:
 	for n in [kid, gvintyk]:
 		if n and n.visible:
 			m.append(["Тарасик" if n == kid else "Гвинтик", n.global_position, Color(0.2, 0.55, 0.85) if n == kid else Color(0.4, 0.5, 0.55)])
+	var bzm = world.outer.bazaar if world and world.outer else null
+	if bzm and not bzm.kid_sd.is_empty() and (bzm.kid_sd["node"] as Node3D).visible:
+		m.append(["Андрійко", (bzm.kid_sd["node"] as Node3D).global_position, Color(0.25, 0.7, 0.85)])
 	if drone:
 		m.append(["Дрон", drone.global_position, Color(0.3, 0.6, 0.3)])
 	if bull and bull.visible:
@@ -4716,6 +4722,9 @@ func _shop_open(sd: Dictionary) -> void:
 	if sd.get("priest", false):
 		_priest_menu(sd)
 		return
+	if sd.get("kid", false):
+		_kid_menu(sd)
+		return
 	if not sd.has("shop"):
 		sd["greet_t"] = Time.get_ticks_msec() / 1000.0
 		_girl_face(sd["pos"])
@@ -4740,6 +4749,73 @@ func _shop_open(sd: Dictionary) -> void:
 		items.append(["sh_tack", "Сідло й вуздечка — %d грн" % TACK_PRICE, Color(0.55, 0.4, 0.25)])
 	var title: String = bz.SELLER_NAMES.get(cat, "Ларьок")
 	hud.show_choice("%s — у тебе %d грн" % [title, int(Game.state["coins"])], items, Color(0.85, 0.55, 0.2))
+
+
+# ------------------------------------------------------------------ Андрійко, син молочниці: меню — розмова, наздоганяйки, перегони на базар, цукерка
+const KID_CANDY_PRICE := 2
+var _kid_cur := {}
+
+
+func _kid_menu(sd: Dictionary) -> void:
+	var bz = world.outer.bazaar
+	_kid_cur = sd
+	sd["greet_t"] = Time.get_ticks_msec() / 1000.0
+	_girl_face((sd["node"] as Node3D).global_position)
+	bz.seller_face(sd, girl.global_position)          # зупинився й дивиться на Ніку
+	sd["talk_t"] = 14.0                                # не обрала — за мить знову побіг
+	var st := String(sd.get("st", "stall"))
+	var sleepy := ""
+	match st:
+		"lie":
+			sleepy = "Хр-р… ще п'ять хвилинок, мамо…"
+		"csit":
+			sleepy = "Тс-с! Тихо, служба йде…"
+		"sit", "stand":
+			sleepy = "Я зараз… тільки встану…"
+	if sleepy != "":
+		bz.seller_say(sd["node"], sleepy)
+		hud.toast(bz.KID_NAME + ": " + sleepy, 2.8)
+		sd["talk_t"] = 2.5
+		return
+	bz.seller_say(sd["node"], "Привіт, Ніко! У що граємо?")
+	audio.play("question", -8.0, 1.5)
+	var items: Array = [
+		["kd_talk", "Поговорити", Color(0.3, 0.6, 0.75)],
+		["kd_tag", "Пограти в наздоганяйки", Color(0.85, 0.5, 0.2)],
+		["kd_run", "Побігли на базар!", Color(0.55, 0.6, 0.3)],
+		["kd_candy", "Пригостити цукеркою — %d грн" % KID_CANDY_PRICE, Color(0.8, 0.4, 0.55)],
+	]
+	hud.show_choice("%s — у тебе %d грн" % [bz.KID_NAME, int(Game.state["coins"])], items, Color(0.35, 0.65, 0.8))
+
+
+func _kid_do(id: String) -> void:
+	var bz = world.outer.bazaar
+	var sd := _kid_cur
+	if sd.is_empty() or bz == null or girl == null or not _ctl_girl:
+		return
+	match id:
+		"kd_talk":
+			var pair: Array = bz.KID_TALK[randi() % bz.KID_TALK.size()]
+			audio.play("question", -8.0, 1.2)
+			hud.show_dialog("Ніка", String(pair[0]), _portrait("Ніка"))
+			hud.show_dialog(bz.KID_NAME, String(pair[1]), null, func(): bz.seller_talk_end(sd), false)
+			bz.seller_say(sd["node"], String(pair[1]))
+		"kd_tag":
+			girl.say("Ану, наздожену!", 2.0)
+			bz.kid_tag(sd)
+		"kd_run":
+			girl.say("Біжу за тобою!", 2.0)
+			bz.kid_go_market(sd)
+		"kd_candy":
+			if int(Game.state["coins"]) < KID_CANDY_PRICE:
+				girl.say("Ой, у мене лише %d грн…" % int(Game.state["coins"]), 2.2)
+				bz.seller_talk_end(sd)
+				return
+			Game.add_coins(-KID_CANDY_PRICE)
+			audio.play("coins", -8.0)
+			girl.say("Тримай цукерку, Андрійку!", 2.2)
+			bz.seller_say(sd["node"], String(bz.KID_CANDY[randi() % bz.KID_CANDY.size()]))
+			get_tree().create_timer(3.0).timeout.connect(func(): bz.seller_talk_end(sd))
 
 
 # ------------------------------------------------------------------ батюшка в церкві: розмова, молитва, притчі, повчальні історії

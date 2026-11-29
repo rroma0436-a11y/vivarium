@@ -515,7 +515,7 @@ const VOICES := {
 	"bz_sausage": ["f", 0.95, 1.0], "bz_tools": ["m", 0.85, 0.95], "bz_sweets": ["f", 1.1, 1.05], "bz_bread": ["f", 1.0, 0.95],
 	"bz_fruit": ["f", 1.25, 1.05],
 	"vl_orysia": ["f", 1.15, 0.92], "vl_stepan": ["m", 0.78, 0.9], "vl_maryana": ["f", 0.95, 1.0], "vl_oksana": ["f", 1.4, 1.1],
-	"vl_hanna": ["f", 0.9, 0.9], "vl_yavdokha": ["f", 1.0, 0.95], "vl_levko": ["m", 0.9, 1.0], "vl_opanas": ["m", 0.72, 0.85],
+	"vl_andriyko": ["m", 1.6, 1.15], "vl_hanna": ["f", 0.9, 0.9], "vl_yavdokha": ["f", 1.0, 0.95], "vl_levko": ["m", 0.9, 1.0], "vl_opanas": ["m", 0.72, 0.85],
 	"timko": ["m", 1.3, 1.1], "stopa": ["m", 1.2, 1.05], "karli": ["f", 1.3, 1.05],
 }
 const VOICE_NEAR := 25.0                 # далі від камери — не чути

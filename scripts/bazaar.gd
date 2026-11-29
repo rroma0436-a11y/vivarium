@@ -24,7 +24,9 @@ var inside = null                # будівля, в якій зараз Нік
 var forester: ForesterHut        # будинок лісника в північному лісі й сам лісник
 var village_spots: Array = []    # хати старого села: [позиція у світі, поворот (рад), зелена?]
 static var extra_areas: Array = []   # Rect2 довкола хат старого села (там теж діють стіни й підлога)
+var kid_sd: Dictionary = {}      # Андрійко (син молочниці), якщо є в грі
 var _acc := 0.0
+var _me := Vector3.INF           # де зараз Ніка (для гри в наздоганяйки)
 var mill_parts: Array = []      # млин: [вузол, вісь, швидкість]
 
 # продавці: файл, позиція в Blender (x, y), поворот (рад, навколо Z Blender), слова
@@ -43,6 +45,26 @@ const FOLK_SELLERS := [
 	["motria", Vector2(14.0, -6.12), 1.6, "Молочко, сир, сметана — від своєї корівки!", "dairy"],
 	["zakhar", Vector2(23.0, -6.12), 1.75, "Рушники, хустки, полотно — своєї роботи!", "towels"],
 ]
+# Андрійко — син молочниці Мотрі: живе з нею в одній хаті, цілий день бігає базаром і вулицями, гуляє з сусідами
+const KID_ID := "andriyko"
+const KID_NAME := "Андрійко"
+const KID_H := 1.3                  # зріст у грі, м
+const KID_RUN := 2.9                # біг, м/с
+const KID_WALK := 1.3               # крок удома, м/с
+const KID_TAG := 1.9                # біг у наздоганяйки (Ніка бігає 2.2 — наздожене)
+const KID_LINES := ["Привіт, Ніко! Побігли наввипередки?", "Я Андрійко! Моя мама — молочниця Мотря.", "Дивись, як я вмію бігати!",
+	"Ой, щойно мало не збив кошика з яблуками!"]
+const KID_TALK := [
+	["Привіт, Андрійку! Чого ти такий швидкий?", "Бо я щоранку наввипередки з півнем бігаю! Поки що він виграє…"],
+	["А мама дозволяє тобі бігати базаром?", "Дозволяє, тільки щоб до вечері був удома. А ввечері — сметана з хлібом!"],
+	["Що ти найбільше любиш на базарі?", "Пряники! І коли дядько Захар розказує, що означає кожен візерунок на рушнику."],
+	["Допомагаєш мамі в ларьку?", "Аякже! Глечики ношу. Один раз мало не впустив — але ж не впустив!"],
+	["А ти бачив дракона над селом?", "Ага! Як він пролітає — усі кури одразу під лавку!"],
+	["Тобі подобається жити біля базару?", "Ще й як! Зранку півні, потім гамір, а пахне — аж слинка тече!"],
+]
+const KID_CANDY := ["Дякую, Ніко! Смакота!", "О, льодяник! Це ж мій улюблений!", "Ого, цукерка! Мамі не кажи, що я до обіду солодке їм!"]
+const KID_CHAT := ["А я бігаю швидше за всіх!", "А у нас півень кривий на одне око!", "Дайте цукерочку!", "А мама пиріжки пече!",
+	"Побігли наввипередки?", "Бачили, який у нас півень?"]
 const PRIEST_LINES := ["Мир вам! Заходь, дитино, тут завжди раді.", "Добрі справи роби щодня — і на душі буде світло.",
 	"У неділю приходь на службу з дідусем і бабусею!", "Бережи рідних і допомагай їм — то найкраща молитва."]
 # товар кожного продавця: [назва, ціна, що це (Util.thing)]
@@ -72,7 +94,8 @@ const SELLER_TALK := {
 	"herbs": [["Добрий день, Вєрко! Від чого ромашка?", "Від застуди й від смутку, дитино. Заваришся — і на душі тепло."], ["Де ви збираєте трави?", "На луках за річкою, поки роса не зійшла."]],
 	"fish": [["Добрий день, Вакуло! Сьогодні добре ловилося?", "Ще й як! Коропа такого витяг — ледь удержав!"], ["А щука кусається?", "Ого, ще й як! Зуби в неї гострі, мов голки."]],
 	"honey": [["Добрий день, Тимофію! Мед свій?", "Зі своєї пасіки! Липовий і гречаний."], ["Бджоли не кусаються?", "Як їх не дратувати — то й не кусаються. Бджілка — трудівниця!"]],
-	"dairy": [["Добрий день, Мотре! Молоко свіже?", "Сьогодні вранці доїла! Ще тепле, пахне травами."], ["А сир який?", "Домашній, на заквасці. Бабуся така сама рецепт передала — ложка стоїть!"]],
+	"dairy": [["Добрий день, Мотре! Молоко свіже?", "Сьогодні вранці доїла! Ще тепле, пахне травами."], ["А сир який?", "Домашній, на заквасці. Бабуся така сама рецепт передала — ложка стоїть!"],
+		["А це ваш синочок бігає?", "Мій Андрійко, шибеник! Цілий день по базару носиться, лише до вечері додому."]],
 	"towels": [["Добрий день, Захаре! Рушники самі вишивали?", "Самі, Ніко! Дружина візерунок малює, а я нитки підбираю."], ["А для чого той рушник?", "На хлібину зустрічати гостей, на ікону, та й до весілля. Рушник — то оберіг у хаті."]],
 }
 const SHOP_ASK := {
@@ -164,6 +187,7 @@ func build() -> void:
 	_add_sheds()
 	_setup_routes()
 	_make_villagers()
+	_make_boy()
 	forester = ForesterHut.new()
 	forester.build(self)
 
@@ -805,6 +829,7 @@ func _add_door(d: MeshInstance3D, owner_node: Node3D, inward: bool) -> void:
 # ------------------------------------------------------------------ щокадру
 func step(delta: float, who: Array, cam: Vector3, me := Vector3.INF) -> void:
 	## who — хто ходить (позиції); cam — де камера.
+	_me = me
 	for m in mill_parts:
 		(m[0] as Node3D).rotate_object_local(m[1], float(m[2]) * delta)
 	_acc += delta
@@ -1105,7 +1130,7 @@ func _home_route(stall: Node3D, house: Node3D, height: float, street_side := 0.0
 	var r := {"pts": pts, "fy": fy, "front": front, "start": start,
 		"bed_side": bc + side * (half_w + 0.45) + up,
 		"bed_root": bc - head * minf(height * 0.5, half_l - 0.02) + Vector3(0, top + 0.1, 0),
-		"bed_yaw": atan2(-head.x, -head.z)}
+		"bed_yaw": atan2(-head.x, -head.z), "bed_lat": side}
 	if chair and table:
 		var cc: Vector3 = flat.call(_rl(chair, chair.get_aabb().get_center()))
 		var tc: Vector3 = flat.call(_rl(table, table.get_aabb().get_center()))
@@ -1169,7 +1194,15 @@ func _go(s: Dictionary, path: Array, goal: String) -> void:
 	s["pi"] = 0
 	s["goal"] = goal
 	s["st"] = "walk"
-	_play(s, String(s.get("walk", "")), 0.3)
+	var anim := String(s.get("walk", ""))
+	if s.get("kid", false):
+		# хлопець бігає скрізь, крім дороги в хату на ніч
+		var calm: bool = goal in ["home", "bed"]
+		s["spd"] = KID_WALK if calm else (KID_TAG if float(s.get("tag_t", 0.0)) > 0.0 else KID_RUN)
+		if not calm and String(s.get("run", "")) != "":
+			anim = String(s["run"])
+	s["move_anim"] = anim
+	_play(s, anim, 0.3, 0.7 if (s.get("kid", false) and float(s.get("tag_t", 0.0)) > 0.0) else 1.0)
 
 
 func _home_path(s: Dictionary) -> Array:
@@ -1344,7 +1377,11 @@ func _routine(s: Dictionary, delta: float) -> void:
 		work = h >= SUN_WORK + off and h < WORK_TO + off          # у церковний день ларьок відчиняється пізніше
 	if float(s.get("talk_t", 0.0)) > 0.0:
 		s["talk_t"] = float(s["talk_t"]) - delta
+		if float(s["talk_t"]) <= 0.0 and String(s.get("st", "")) == "walk":
+			_play(s, String(s.get("move_anim", s.get("walk", ""))), 0.3)      # розмову покинули без слів — іде далі
 		return
+	if s.get("kid", false):
+		_kid_tag_tick(s, delta)
 	var R: Dictionary = s["route"]
 	match String(s["st"]):
 		"":
@@ -1435,7 +1472,7 @@ func _walk_step(s: Dictionary, delta: float) -> void:
 				_at_stall(s)
 			"church":
 				_church_sit(s)
-			"retstreet":
+			"retstreet", "lap":
 				_at_stall(s)
 			"market":
 				_vl_arrive_market(s)
@@ -1451,7 +1488,7 @@ func _walk_step(s: Dictionary, delta: float) -> void:
 	var p := hn.position
 	var d := tgt - p
 	var fd := Vector2(d.x, d.z).length()
-	var stp := WALK_SPEED * delta
+	var stp := float(s.get("spd", WALK_SPEED)) * delta
 	if fd <= stp + 0.02:
 		hn.position = tgt
 		s["pi"] = i + 1
@@ -1488,7 +1525,7 @@ func seller_talk_end(sd: Dictionary) -> void:
 	var hn: Node3D = sd["node"]
 	var st := String(sd.get("st", "stall"))
 	if st == "walk":
-		_play(sd, String(sd.get("walk", "")), 0.3)
+		_play(sd, String(sd.get("move_anim", sd.get("walk", ""))), 0.3)
 	elif st in ["stall", ""] and sd.has("yaw0"):
 		var to := hn.rotation.y + wrapf(float(sd["yaw0"]) - hn.rotation.y, -PI, PI)
 		create_tween().tween_property(hn, "rotation:y", to, 0.5).set_trans(Tween.TRANS_SINE)
@@ -2692,6 +2729,136 @@ func _make_villagers() -> void:
 		k += 1
 
 
+# ------------------------------------------------------------------ Андрійко: син молочниці Мотрі, бігає по базару й вулицях
+func _make_boy() -> void:
+	var mother := {}
+	for o in sellers:
+		if String(o.get("shop", "")) == "dairy" and o.has("house") and o.has("route"):
+			mother = o
+			break
+	if mother.is_empty() or not Models.exists(KID_ID):
+		return
+	var house := mother["house"] as Node3D
+	var r := _home_route(null, house, KID_H, 1.8)
+	if r.is_empty():
+		return
+	r.erase("sit_at")                              # за столом не сидить — після гулянь одразу в ліжко
+	var start: Vector3 = r["start"]
+	var fr: Vector3 = r["front"]
+	var sd := _add_folk(KID_ID, root, start, 0.0, KID_H, String(KID_LINES[0]), false)
+	if sd.is_empty():
+		return
+	# ліжко одне на двох: мама лягає ближче до стіни, син — з краю
+	var mr: Dictionary = mother["route"]
+	if mr.has("bed_lat") and r.has("bed_lat"):
+		var lat: Vector3 = r["bed_lat"]
+		mr["bed_root"] = (mr["bed_root"] as Vector3) - lat * 0.22
+		r["bed_root"] = (r["bed_root"] as Vector3) + lat * 0.22
+	var hn: Node3D = sd["node"]
+	var yaw0 := atan2(fr.x, fr.z) + 0.4
+	hn.position = start
+	hn.rotation.y = yaw0
+	sd["lines"] = KID_LINES
+	sd["voice"] = "vl_andriyko"
+	sd["h"] = KID_H
+	sd["route"] = r
+	sd["house"] = house
+	sd["stall_p"] = start
+	sd["yaw0"] = yaw0
+	sd["st"] = ""
+	sd["off"] = 0.3
+	sd["vl"] = true
+	sd["kid"] = true
+	sd["chat_lines"] = KID_CHAT
+	sd["buy_hi"] = "Добрий день! А можна подивитись?"
+	sd["buy_bye"] = "Дякую! Побіг я далі!"
+	sd["church"] = true                          # у неділю — на службу разом з мамою
+	var seat_n := 0
+	for o in sellers:
+		if o.has("seat"):
+			seat_n += 1
+	sd["seat"] = seat_n % CHURCH_SEATS.size()
+	var ap: AnimationPlayer = sd["ap"]
+	sd["walk"] = Models.find_anim(ap, ["walking", "walk"])
+	sd["run"] = Models.find_anim(ap, ["running", "run"])
+	sd["sit_anim"] = Models.find_anim(ap, ["stand_to_sit"])
+	sd["stand_anim"] = Models.find_anim(ap, ["sit_to_stand"])
+	if ap:
+		Models.set_loop(ap, [sd["walk"], sd["run"]])
+		if String(sd["sit_anim"]) != "":
+			ap.get_animation(sd["sit_anim"]).loop_mode = Animation.LOOP_NONE
+	kid_sd = sd
+
+
+func _kid_pick(s: Dictionary, mates: Array) -> void:
+	## Хлопець не сидить на місці: то біжить до ларька, то мчить у гості до сусідів, то робить коло базаром.
+	var r := randf()
+	if r < 0.4:
+		_vl_market(s)
+	elif r < 0.6 and not mates.is_empty():
+		_vl_visit(s, mates[randi() % mates.size()])
+	else:
+		_kid_lap(s)
+
+
+func _kid_lap(s: Dictionary) -> void:
+	## Біжить із вулиці в прохід між ларьками, до одного з кінців, і назад.
+	var st0: Vector3 = s["stall_p"]
+	var xs := [14.0, 18.5, 23.0]
+	var xe: float = xs[randi() % xs.size()]
+	var gap := Vector3(VL_GAP_X, 0, st0.z)
+	var aisle := Vector3(VL_GAP_X, 0, VL_AISLE_Z)
+	s["partner"] = null
+	_vl_go(s, [st0, gap, aisle, Vector3(xe, 0, VL_AISLE_Z), aisle, gap, st0], "lap")
+
+
+func kid_tag(s: Dictionary) -> void:
+	## «Наздоганяйки»: хлопець кричить «Наздоганяй!» і мчить; Ніка може його впіймати, але бігає він хутко.
+	s["talk_t"] = 0.0
+	s["guest"] = null
+	s["tag_t"] = 28.0
+	match String(s.get("st", "")):
+		"stall":
+			_kid_lap(s)
+		"buy", "chat":
+			_vl_back(s)
+		"walk":
+			s["spd"] = KID_TAG
+			_play(s, String(s.get("move_anim", s.get("run", ""))), 0.2, 0.7)
+	_vl_say(s, "Наздоганяй, Ніко!")
+
+
+func kid_go_market(s: Dictionary) -> void:
+	## «Побігли на базар!» — хлопець мчить до ларька, Ніка може бігти слідом.
+	s["talk_t"] = 0.0
+	s["guest"] = null
+	_vl_say(s, "Бігом за мною!")
+	match String(s.get("st", "")):
+		"stall":
+			_vl_market(s)
+		"buy", "chat":
+			_vl_back(s)
+		"walk":
+			_play(s, String(s.get("move_anim", s.get("run", ""))), 0.2)
+
+
+func _kid_tag_tick(s: Dictionary, delta: float) -> void:
+	var t: float = s.get("tag_t", 0.0)
+	if t <= 0.0:
+		return
+	s["tag_t"] = t - delta
+	var hn: Node3D = s["node"]
+	if _me != Vector3.INF and _me.distance_to(hn.global_position) < 1.1 and String(s.get("st", "")) == "walk":
+		s["tag_t"] = 0.0
+		seller_face(s, _me)
+		_vl_say(s, "Піймала! Ну й швидка ж ти!")
+		get_tree().create_timer(3.0).timeout.connect(func(): seller_talk_end(s))
+		return
+	if float(s["tag_t"]) <= 0.0 and String(s.get("st", "")) == "walk":
+		s["spd"] = KID_RUN
+		_vl_say(s, "Ага, не піймала!")
+
+
 # ------------------------------------------------------------------ двійники: базар, сусіди, посиденьки
 const VL_GAP_X := 7.25            # щілина між першим і другим ларьками: з-за хат — у прохід (хати стоять обабіч, тин не заважає)
 const VL_AISLE_Z := 3.16          # вісь проходу між рядами ларьків
@@ -2733,7 +2900,8 @@ func _vl_talk(s: Dictionary, delta: float) -> void:
 	s["chat_t"] = float(s.get("chat_t", 0.0)) - delta
 	if float(s["chat_t"]) <= 0.0:
 		s["chat_t"] = randf_range(5.0, 9.0)
-		_vl_say(s, String(VL_CHAT[randi() % VL_CHAT.size()]))
+		var chat: Array = s.get("chat_lines", VL_CHAT)
+		_vl_say(s, String(chat[randi() % chat.size()]))
 
 
 func _vl_go(s: Dictionary, trip: Array, goal: String) -> void:
@@ -2767,12 +2935,15 @@ func _vl_idle(s: Dictionary, delta: float) -> void:
 	s["act_t"] = float(s.get("act_t", randf_range(15.0, 50.0))) - delta
 	if float(s["act_t"]) > 0.0:
 		return
-	s["act_t"] = randf_range(50.0, 120.0)
+	s["act_t"] = randf_range(6.0, 15.0) if s.get("kid", false) else randf_range(50.0, 120.0)
 	var mates: Array = []
 	for o in sellers:
 		if o.has("vl") and o["node"] != s["node"] and String(o.get("st", "")) == "stall" and o.get("guest") == null:
 			if (o["stall_p"] as Vector3).distance_to(s["stall_p"]) < 45.0:
 				mates.append(o)
+	if s.get("kid", false):
+		_kid_pick(s, mates)
+		return
 	var r := randf()
 	if r < 0.45 or mates.is_empty():
 		_vl_market(s)
@@ -2848,7 +3019,7 @@ func _vl_act(s: Dictionary, delta: float) -> void:
 		var stage: int = s["stage"]
 		if stage == 0:
 			s["stage"] = 1
-			_vl_say(s, "Добрий день! Що сьогодні свіженького?")
+			_vl_say(s, String(s.get("buy_hi", "Добрий день! Що сьогодні свіженького?")))
 		elif stage == 1 and a < 4.0:
 			s["stage"] = 2
 			var goods: Array = GOODS.get(String(t.get("shop", "")), [])
@@ -2858,7 +3029,7 @@ func _vl_act(s: Dictionary, delta: float) -> void:
 				seller_say(t["node"], "%s — %d грн. Бери!" % [String(g[0]), int(g[1])])
 		elif stage == 2 and a < 2.0:
 			s["stage"] = 3
-			_vl_say(s, "Дякую, гарного дня!")
+			_vl_say(s, String(s.get("buy_bye", "Дякую, гарного дня!")))
 		elif a <= 0.0:
 			_vl_back(s)
 	else:
