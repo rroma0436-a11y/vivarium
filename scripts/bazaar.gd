@@ -833,6 +833,8 @@ func step(delta: float, who: Array, cam: Vector3, me := Vector3.INF) -> void:
 	for s in sellers:
 		if s.has("route"):
 			_routine(s, delta)
+	_sermon(delta)
+	for s in sellers:
 		if is_away(s) or float(s.get("talk_t", 0.0)) > 0.0:
 			pass
 		elif s["rich"] and (s["model"] as Node3D).visible:
@@ -922,6 +924,18 @@ func _lights_tick() -> void:
 const WORK_FROM := 7.0
 const WORK_TO := 19.0
 const WALK_SPEED := 1.25
+# раз на сім днів («неділя» — кожен 7-й день) продавчині зранку йдуть з хат до церкви, сидять на лавах, слухають
+# проповідь батюшки й повертаються додому; ларьок у такий день відчиняють пізніше
+const CHURCH_FROM := 7.0
+const CHURCH_TO := 9.0
+const SUN_WORK := 10.5
+const CHURCH_WOMEN := ["sweets", "fruit", "herbs"]       # хто з продавців — жінки
+const CHURCH_SEATS := [Vector2(-2.3, 1.455), Vector2(2.3, 1.455), Vector2(-2.3, 2.435), Vector2(2.3, 2.435),
+	Vector2(-3.4, 1.455), Vector2(3.4, 1.455)]            # центри місць на лавах (x, z у системі церкви): 2-й і 3-й ряди
+const SERMON_LINES := ["Брати й сестри! Любіть одне одного, як любить нас Господь.", "Не збирайте скарбів на землі — збирайте добрі діла.",
+	"Хто просить — тому дайте, хто стукає — тому відчиніть.", "Милосердя — то найкраща молитва.", "Не судіть — і вас не судитимуть.",
+	"Шануйте батька й матір, і буде вам добре на землі.", "Дякуйте за хліб щоденний — і хліб не переведеться в хаті.",
+	"Мир вам і благословення на цей тиждень!"]
 
 
 static func is_away(sd: Dictionary) -> bool:
@@ -950,6 +964,7 @@ func _setup_routes() -> void:
 	row_a.sort_custom(by_x)
 	row_b.sort_custom(by_x)
 	var k := 0
+	var church_n := 0
 	for sd in sellers:
 		if not sd.has("shop"):
 			continue
@@ -971,6 +986,10 @@ func _setup_routes() -> void:
 		sd["yaw0"] = hn.rotation.y
 		sd["st"] = ""
 		sd["off"] = k * 0.12
+		if String(sd["shop"]) in CHURCH_WOMEN:
+			sd["church"] = true
+			sd["seat"] = church_n % CHURCH_SEATS.size()
+			church_n += 1
 		var ap: AnimationPlayer = sd["ap"]
 		sd["walk"] = Models.find_anim(ap, ["walking", "walk"])
 		sd["sit_anim"] = Models.find_anim(ap, ["stand_to_sit"])
@@ -1106,6 +1125,8 @@ func _sit_down(s: Dictionary) -> void:
 	_upright(s, R["sit_at"], float(R["sit_yaw"]))
 	s["st"] = "sit"
 	s["sit_left"] = randf_range(40.0, 90.0)
+	if Game.hour() < 12.0:
+		s["sit_left"] = 1.0e6                  # недільний ранок: після церкви сидить удома, поки не час до ларька
 	s["pos"] = (s["node"] as Node3D).global_position
 	if String(s.get("sit_anim", "")) != "":
 		_play(s, s["sit_anim"], 0.3)
@@ -1143,10 +1164,136 @@ func _work_path(s: Dictionary) -> Array:
 	return p
 
 
+# ------------------------------------------------------------------ церква по неділях: продавчині з хат — на службу й назад
+var _cgeo := {}
+var _cgeo_tried := false
+var _sermon_t := 4.0
+var _sermon_i := 0
+
+
+static func _church_day() -> bool:
+	return int(Game.state["day"]) % 7 == 0
+
+
+func _church_time(s: Dictionary, h: float) -> bool:
+	## Зараз у неї час бути на службі (церковний день, між CHURCH_FROM і CHURCH_TO).
+	if not s.has("church") or not _church_day() or _church_geo().is_empty():
+		return false
+	var off: float = s["off"]
+	return h >= CHURCH_FROM + off and h < CHURCH_TO + off
+
+
+func _church_geo() -> Dictionary:
+	## Точки церкви в системі root (де ходять продавці): від хвіртки до місць на лавах. Порахуємо один раз.
+	if _cgeo_tried:
+		return _cgeo
+	var misc: Node = root.get_node_or_null("bz_misc") if root else null
+	var ch: Node3D = (misc.get_node_or_null("Церква") as Node3D) if misc else null
+	if ch != null and not ch.is_inside_tree():
+		return {}
+	_cgeo_tried = true
+	if ch == null:
+		return {}
+	var yz: float = CHURCH_YARD.end.y
+	var fl := CHURCH_FLOOR
+	var f := func(x: float, y: float, z: float) -> Vector3: return _rl(ch, Vector3(x, y, z))
+	var g := {"gate_out": f.call(0.0, 0.0, yz + 1.6), "gate_at": f.call(0.0, 0.0, yz), "gate_in": f.call(0.0, 0.0, yz - 1.5),
+		"ramp": f.call(0.0, 0.0, 7.2), "door_out": f.call(0.0, 0.5, 5.4), "door_at": f.call(0.0, fl, 4.08),
+		"inside": f.call(0.0, fl, 3.0)}
+	var dir: Vector3 = f.call(0.0, fl, -1.0) - f.call(0.0, fl, 0.0)
+	g["yaw"] = atan2(dir.x, dir.z)                         # обличчям до іконостаса
+	var seats: Array = []
+	var aisles: Array = []
+	for sp in CHURCH_SEATS:
+		seats.append(f.call(sp.x, fl, sp.y - 0.3))         # де стоїть на лаві (ноги трохи попереду сидіння)
+		aisles.append(f.call(0.0, fl, sp.y - 0.3))         # проходом до свого ряду
+	g["seats"] = seats
+	g["aisles"] = aisles
+	for sd in sellers:
+		if sd.get("priest", false):
+			g["priest"] = sd
+	_cgeo = g
+	return g
+
+
+func _church_inner(i: int) -> Array:
+	## Від воріт двору до місця: хвіртка, подвір'я, ганок, двері, прохід між лавами, місце.
+	var g := _church_geo()
+	return [g["gate_out"], g["gate_at"], g["gate_in"], g["ramp"], g["door_out"], g["door_at"], g["inside"], g["aisles"][i], g["seats"][i]]
+
+
+func _church_approach(s: Dictionary) -> Array:
+	## Від вулиці за ларьками — у прохід між ларьками (в щілину між сусідніми) і проходом до церкви.
+	var g := _church_geo()
+	var p1: Vector3 = ((s["route"] as Dictionary)["pts"] as Array)[1]
+	var gap_x: float = (s["stall_p"] as Vector3).x - 2.25
+	return [Vector3(gap_x, 0, p1.z), Vector3(gap_x, 0, (g["gate_out"] as Vector3).z)]
+
+
+func _church_path(s: Dictionary) -> Array:
+	## З хати до церкви: з порога — на вулицю, повз ларьки — і на службу.
+	var p: Array = ((s["route"] as Dictionary)["pts"] as Array).slice(2)
+	p.reverse()
+	p.append_array(_church_approach(s))
+	p.append_array(_church_inner(int(s["seat"])))
+	return p
+
+
+func _church_home_path(s: Dictionary) -> Array:
+	## З церкви додому: тією ж дорогою; удома сяде за стіл (або ляже).
+	var R: Dictionary = s["route"]
+	var p: Array = _church_inner(int(s["seat"]))
+	p.reverse()
+	var ap: Array = _church_approach(s)
+	ap.reverse()
+	p.append_array(ap)
+	p.append_array((R["pts"] as Array).slice(2))
+	if R.has("sit_at"):
+		p.append(R["sit_at"])
+		s["after"] = "sit"
+	else:
+		p.append(R["bed_side"])
+		s["after"] = "lie"
+	return p
+
+
+func _church_sit(s: Dictionary) -> void:
+	var g := _church_geo()
+	_upright(s, (g["seats"] as Array)[int(s["seat"])], float(g["yaw"]))
+	s["st"] = "csit"
+	s["pos"] = (s["node"] as Node3D).global_position
+	if String(s.get("sit_anim", "")) != "":
+		_play(s, s["sit_anim"], 0.3)
+	else:
+		_play(s, String(s.get("idle", "")), 0.3)
+
+
+func _sermon(delta: float) -> void:
+	## Поки хтось сидить у церкві, батюшка раз на кілька секунд повчає з амвона.
+	var any := false
+	for s in sellers:
+		if String(s.get("st", "")) == "csit":
+			any = true
+			break
+	if not any:
+		_sermon_t = 4.0
+		return
+	var pr: Dictionary = _church_geo().get("priest", {})
+	if pr.is_empty():
+		return
+	_sermon_t -= delta
+	if _sermon_t <= 0.0:
+		_sermon_t = randf_range(12.0, 18.0)
+		seller_say(pr["node"], SERMON_LINES[_sermon_i % SERMON_LINES.size()])
+		_sermon_i += 1
+
+
 func _routine(s: Dictionary, delta: float) -> void:
 	var h := Game.hour()
 	var off: float = s["off"]
 	var work := h >= WORK_FROM + off and h < WORK_TO + off
+	if s.has("church") and _church_day():
+		work = h >= SUN_WORK + off and h < WORK_TO + off          # у церковний день ларьок відчиняється пізніше
 	if float(s.get("talk_t", 0.0)) > 0.0:
 		s["talk_t"] = float(s["talk_t"]) - delta
 		return
@@ -1164,18 +1311,29 @@ func _routine(s: Dictionary, delta: float) -> void:
 			if not work:
 				_go(s, _home_path(s), "home")
 		"sit":
+			if _church_time(s, h):
+				_stand_up(s, _church_path(s), "church")
+				return
 			if work:
 				_stand_up(s)
 				return
 			s["sit_left"] = float(s["sit_left"]) - delta
-			if not _lit.has(s.get("house")):
+			if h >= 12.0 and not _lit.has(s.get("house")):
 				s["sit_left"] = 0.0          # світло згасло — пора спати
 			if s["sit_left"] <= 0.0:
 				_stand_up(s, [R["bed_side"]], "bed")
 		"lie":
+			if _church_time(s, h):
+				_upright(s, R["bed_side"], float(R["bed_yaw"]) + PI)
+				_go(s, _church_path(s), "church")
+				return
 			if work:
 				_upright(s, R["bed_side"], float(R["bed_yaw"]) + PI)
 				_go(s, _work_path(s), "work")
+		"csit":
+			# сидить у церкві на лаві й слухає проповідь; служба скінчилась — іде додому
+			if not _church_time(s, h):
+				_stand_up(s, _church_home_path(s), "chome")
 		"stand":
 			s["stand_t"] = float(s["stand_t"]) - delta
 			if s["stand_t"] <= 0.0:
@@ -1222,6 +1380,8 @@ func _walk_step(s: Dictionary, delta: float) -> void:
 		match String(s["goal"]):
 			"work":
 				_at_stall(s)
+			"church":
+				_church_sit(s)
 			_:
 				if String(s.get("after", "lie")) == "sit":
 					_sit_down(s)
@@ -1253,7 +1413,7 @@ func seller_face(sd: Dictionary, p: Vector3) -> void:
 	var st := String(sd.get("st", "stall"))
 	if st == "walk":
 		_play(sd, String(sd.get("idle", "")), 0.25)
-	if st in ["lie", "sit", "stand"]:
+	if st in ["lie", "sit", "stand", "csit"]:
 		return
 	var l := root.to_local(p) - hn.position
 	if Vector2(l.x, l.z).length() < 0.05:
