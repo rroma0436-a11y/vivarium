@@ -1483,6 +1483,39 @@ func house_info(nm: String) -> Dictionary:
 	return e
 
 
+func church_info() -> Dictionary:
+	## Точки церкви для бабусі (світові координати): хвіртка двору, двостулкові двері, де стати в нефі.
+	## Порожній словник — церкви (ще) немає.
+	var misc: Node = root.get_node_or_null("bz_misc") if root else null
+	var ch: Node3D = (misc.get_node_or_null("Церква") as Node3D) if misc else null
+	if ch == null or not ch.is_inside_tree():
+		return {}
+	var T := ch.global_transform
+	var flat := func(v: Vector3) -> Vector3: return Vector3(v.x, 0, v.z)
+	var yard_z: float = CHURCH_YARD.end.y
+	var doors_n: Array = []
+	for n in ch.find_children("*Двері*", "MeshInstance3D", false, false):
+		doors_n.append(n)
+	var priest: Dictionary = {}
+	for s in sellers:
+		if s.get("priest", false):
+			priest = s
+			break
+	return {
+		"gate": ch.get_node_or_null("Церква_Калітка"),
+		"gate_at": flat.call(T * Vector3(0, 0, yard_z)),
+		"gate_out": flat.call(T * Vector3(0, 0, yard_z + 1.6)),
+		"gate_in": flat.call(T * Vector3(0, 0, yard_z - 1.5)),
+		"doors": doors_n,
+		"door_at": flat.call(T * Vector3(0, 0, 4.08)),
+		"door_out": flat.call(T * Vector3(0, 0, 5.4)),
+		"inside": flat.call(T * Vector3(0, 0, 3.0)),
+		"nave": flat.call(T * Vector3(-0.6, 0, 1.5)),        # у проході між лавами, перед іконостасом
+		"altar": flat.call(T * Vector3(0, 0, -3.0)),
+		"priest": priest,
+	}
+
+
 func npc_door(n: Node, open: bool, from := Vector3.INF) -> void:
 	## Працівник ферми сам відчиняє (і тримає) або зачиняє двері чи хвіртку.
 	if n == null:

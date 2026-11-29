@@ -531,13 +531,14 @@ const GRANNY_ITEMS := [
 	["gr_market", "Поїхати на ринок", Color(0.85, 0.5, 0.2)],
 	["gr_rest", "Піду відпочину", Color(0.45, 0.6, 0.75)],
 	["gr_forest", "Поїду в ліс", Color(0.3, 0.5, 0.3)],
+	["gr_church", "Сходити в церкву", Color(0.62, 0.52, 0.78)],
 	["gr_talk", "Поговорити", Color(0.85, 0.45, 0.55)],
 ]
 
 
 func show_granny_menu(night: bool, milking: bool) -> void:
 	## Меню бабусі: удень — усі справи (нова справа замінює ту, що бабуся робить зараз), уночі — лише відпочити.
-	for k in ["gr_milk", "gr_hens", "gr_cook", "gr_garden", "gr_market", "gr_forest"]:
+	for k in ["gr_milk", "gr_hens", "gr_cook", "gr_garden", "gr_market", "gr_forest", "gr_church"]:
 		_granny_items[k].visible = not night
 	_granny_items["gr_milk"].text = "Піду подою корову" if not milking else "Вже доїть корову…"
 	_granny_items["gr_milk"].disabled = milking

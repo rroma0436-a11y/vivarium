@@ -5,7 +5,7 @@ extends "res://scripts/farmhand.gd"
 ## Свої справи бабуся робить сама, а ще їх можна замовити в її меню (торкнись бабусі):
 ## подоїти корову, нагодувати курей (відерце з пшеницею — із сараю), приготувати їсти (у хаті: борщ на плиті
 ## або пиріжки в печі), прополоти свій город за соняшниками (сапка — із сараю), поїхати з дідом возом
-## на ринок чи в ліс, відпочити на ліжку.
+## на ринок, у ліс чи до церкви, відпочити на ліжку.
 
 var spots := {}
 var _cooked_day := -1
@@ -57,6 +57,7 @@ var trip_done := false                # набрала в лісі чи наку
 var trip_basket: Node3D
 var _porch_basket: Node3D
 var _bale: Node3D                     # в'язка сіна на возі, на якій бабуся сидить
+var _church_open: Array = []          # двері церкви, які бабуся зараз тримає відчиненими (щоб відпустити, якщо справу перервали)
 var _home_way: Array = []             # дорога від воріт туди, де бабуся зараз (назад — у зворотному порядку)
 
 const GRANNY_BOUNDS := Rect2(-60.0, -130.0, 105.0, 164.0)
@@ -109,6 +110,7 @@ const CLIMB_EDGE := Vector3(0.52, 1.06, -1.34)   # права нога — на 
 const CART_FLOOR := 0.68                         # дно воза (з сіном)
 const GATE_WAIT := Vector3(-1.5, 0, 7.8)         # чекає на віз біля воріт
 const TRIP_BOUNDS := Rect2(-235.0, -140.0, 385.0, 350.0)
+const CHURCH_BOUNDS := Rect2(-235.0, -140.0, 385.0, 400.0)   # церква стоїть за ринком, далі за TRIP_BOUNDS
 const MARKET_WALK := [Vector3(1.8, 0, 12.5), Vector3(2.0, 0, 20.0), Vector3(3.0, 0, 31.0), Vector3(5.5, 0, 50.0), Vector3(5.5, 0, 68.0),
 	Vector3(2.2, 0, 82.0), Vector3(0.6, 0, 96.5), Vector3(0.6, 0, 110.0), Vector3(0.8, 0, 150.0)]
 const SHOP_ASK := {"fruit": "Яблучок і груш, будь ласка!", "bread": "Паляничку й булочок онукам!", "sweets": "І пряників — дітям на гостинці!"}
@@ -690,6 +692,10 @@ func _reset_tools() -> void:
 	## Справу перервали: руки вільні, стільчик і дійниця — на своїх місцях, корова — знову пасеться.
 	_stop_milking()
 	_hoe_stop()
+	_church_release()
+	if _near_hut:
+		_near_hut = false
+		global_position.y = 0.0
 	_stool_carry = false
 	if pose:
 		pose.carry = 0.0
@@ -1469,9 +1475,10 @@ func _hoe_step(delta: float) -> void:
 
 # ------------------------------------------------------------------ поїздки возом із дідусем: на ринок і в ліс
 func trip_job(kind: String) -> void:
-	## kind: "market" — на ринок, "forest" — у ліс. Дід запрягає коня й під'їжджає до воріт, бабуся бере
-	## кошик і сідає на віз. На ринок: біля містка злазять і йдуть пішки; у лісі: дід — по гриби, бабуся —
-	## по ягоди й трави. Потім — у зворотному порядку.
+	## kind: "market" — на ринок, "forest" — у ліс, "church" — до церкви. Дід запрягає коня й під'їжджає до воріт,
+	## бабуся бере кошик і сідає на віз. На ринок і до церкви: біля містка злазять і йдуть пішки (до церкви бабуся
+	## йде одна, а дід тим часом ходить по ринку); у лісі: дід — по гриби, бабуся — по ягоди й трави.
+	## Потім — у зворотному порядку.
 	var gp = main.grandpa
 	var id := begin_job("trip")
 	trip_done = false
@@ -1482,7 +1489,8 @@ func trip_job(kind: String) -> void:
 	_put_bale(main.garden_cart)
 	if not await _ready_in_yard(id):
 		return
-	say("Поїду з дідом на ринок!" if kind == "market" else "Поїдемо з дідом у ліс по ягоди!", 2.5)
+	say({"market": "Поїду з дідом на ринок!", "church": "Поїду з дідом до церкви — помолитись!",
+		"forest": "Поїдемо з дідом у ліс по ягоди!"}[kind], 2.5)
 	# кошик — з ґанку
 	await _goto(spots["porch"] + Vector3(0.5, 0, 0.6), 0.6)
 	if id != job:
@@ -1499,7 +1507,7 @@ func trip_job(kind: String) -> void:
 		return
 	if not await _go_out(id):
 		return
-	bounds = TRIP_BOUNDS
+	bounds = CHURCH_BOUNDS if kind == "church" else TRIP_BOUNDS
 	await _goto(GATE_WAIT, 0.6)
 	if id != job:
 		return
@@ -1512,22 +1520,25 @@ func trip_job(kind: String) -> void:
 	var cart: Node3D = main.garden_cart
 	if not await _board(id, cart):
 		return
-	_home_way = MARKET_WALK if kind == "market" else FOREST_WAY
+	_home_way = FOREST_WAY if kind == "forest" else MARKET_WALK
 	if not await _wait_gp(id, ["there"]):
 		await _trip_fail(id)
 		return
 	if not await _alight(id, cart, true):
 		return
 	var got := 0
-	if kind == "market":
-		got = await _shop(id)
-	else:
-		got = await _berries(id)
+	match kind:
+		"market":
+			got = await _shop(id)
+		"church":
+			got = await _church(id)
+		_:
+			got = await _berries(id)
 	if id != job:
 		return
 	trip_done = true
 	# назад до воза
-	if kind == "market":
+	if kind != "forest":
 		for wp in [Vector3(0.8, 0, 150.0), Vector3(0.6, 0, 110.0), Vector3(0.6, 0, 96.5)]:
 			await _goto(wp)
 			if id != job:
@@ -1826,6 +1837,102 @@ func _shop(id: int) -> int:
 	return bought
 
 
+func _church(id: int) -> int:
+	## Від містка — до церкви: ринком до хвіртки, у двір, у двері (двостулкові — обидві стулки), у храмі стає перед
+	## іконостасом, хреститься й б'є поклони, батюшка її благословляє. Назад — тією ж дорогою, двері й хвіртку
+	## зачиняє за собою. Повертає -1 — помолилась; 0 — церкви не знайшла.
+	for wp in [Vector3(0.6, 0, 96.5), Vector3(0.6, 0, 110.0), Vector3(0.8, 0, 150.0)]:
+		await _goto(wp)
+		if id != job:
+			return 0
+	var bz = main.world.outer.bazaar
+	var ci: Dictionary = bz.church_info() if bz else {}
+	if ci.is_empty() or ci["gate"] == null or (ci["doors"] as Array).is_empty():
+		say("Ой, а церква де? Помолюся дома…", 2.5)
+		return 0
+	say("Піду до церковці, помолюся.", 2.5)
+	_near_hut = true                               # у церкві висока підлога — _process підлаштовує висоту під ноги
+	await _goto(ci["gate_out"], 1.0)
+	if id != job:
+		return 0
+	await _church_pass(id, bz, [ci["gate"]], ci["gate_at"], ci["gate_in"])
+	if id != job:
+		return 0
+	await _goto(ci["door_out"], 0.8)
+	if id != job:
+		return 0
+	await _church_pass(id, bz, ci["doors"], ci["door_at"], ci["inside"])
+	if id != job:
+		return 0
+	await _goto(ci["nave"], 0.6)
+	if id != job:
+		return 0
+	face(ci["altar"])
+	await wait(0.5)
+	# молиться: хреститься й б'є поклони
+	say("Господи, помилуй… Слава Тобі, Боже…", 3.0)
+	for i in 3:
+		busy = true
+		play("bend")
+		await wait(1.3)
+		busy = false
+		play("idle")
+		await wait(0.8)
+		if id != job:
+			return 0
+	var pr: Dictionary = ci["priest"]
+	if not pr.is_empty() and bz:
+		bz.seller_say(pr["node"], "Мир вам, бабо Галю! Хай береже вас Господь.")
+		face((pr["node"] as Node3D).global_position)
+		await wait(1.5)
+		say("Дякую, отче. І вас Бог береже.", 2.5)
+		await wait(2.0)
+	else:
+		await wait(1.5)
+	if id != job:
+		return 0
+	# назад: з храму, двері й хвіртку зачиняє за собою
+	await _church_pass(id, bz, ci["doors"], ci["door_at"], ci["door_out"])
+	if id != job:
+		return 0
+	await _goto(ci["gate_in"], 0.8)
+	if id != job:
+		return 0
+	await _church_pass(id, bz, [ci["gate"]], ci["gate_at"], ci["gate_out"])
+	if id != job:
+		return 0
+	_near_hut = false
+	global_position.y = 0.0
+	say("Слава Богу, помолилась. Ходімо до воза.", 2.5)
+	return -1
+
+
+func _church_pass(id: int, bz, doors: Array, at: Vector3, beyond: Vector3) -> void:
+	## Відчиняє двері (хвіртку), проходить крізь них і зачиняє за собою. Якщо справу перервали — двері відпускає.
+	await _hand_to(at)
+	if id != job:
+		return
+	for d in doors:
+		bz.npc_door(d, true, global_position)
+		_church_open.append(d)
+	await wait(0.6)
+	await go(beyond, false, false)
+	if id == job:
+		await _hand_to(at)
+	_church_release()
+	if id == job:
+		await wait(0.3)
+
+
+func _church_release() -> void:
+	## Відпускає двері церкви, які бабуся тримала відчиненими (вони самі зачиняться).
+	var bz = main.world.outer.bazaar if main and main.world and main.world.outer else null
+	if bz:
+		for d in _church_open:
+			bz.npc_door(d, false)
+	_church_open.clear()
+
+
 func _berries(id: int) -> int:
 	## У лісі: ягоди й трави на чай (гриби збирає дід).
 	var fr = main.grandpa.forest
@@ -1889,6 +1996,9 @@ func _trip_end(id: int, got: int) -> void:
 	if got > 0:
 		say("Ось і гостинці! Пригощайтеся, діточки.", 3.0)
 		Game.add_coins(3)
+	elif got < 0:
+		say("Слава Богу, відстояла в церкві. Тепер і до роботи!", 3.0)
+		Game.add_coins(2)
 	end_job(id)
 
 

@@ -2767,7 +2767,7 @@ func _trip_abort() -> void:
 
 func trip_job(kind: String) -> void:
 	## Поїздки возом: "mush" — по гриби, "market" — на ринок, "fish" — на рибу, "mill" — у млин,
-	## "sow" — сіяти пшеницю, "farm" — на ферму.
+	## "sow" — сіяти пшеницю, "farm" — на ферму. (З бабусею: granny_trip — "market", "forest", "church".)
 	var m := _main()
 	var cart: Node3D = m.garden_cart
 	var h: Node3D = m.garden_horse
@@ -2837,8 +2837,8 @@ func granny_trip(kind: String) -> void:
 	if not await _wait_granny(id, g, true):
 		return
 	granny_ride = "ride"
-	if kind == "market":
-		say("Но-о! На ринок!", 2.0)
+	if kind == "market" or kind == "church":
+		say("Но-о! На ринок!" if kind == "market" else "Но-о! До церкви, бабо!", 2.0)
 		if not await _drive(id, cart, GATE_LOOP + [Vector3(2.0, 0, 20.0), Vector3(3.0, 0, 31.0)] + VILLAGE_DOWN + [Vector3(1.6, 0, 90.0)]):
 			return
 		granny_ride = "there"
@@ -2850,19 +2850,22 @@ func granny_trip(kind: String) -> void:
 			if id != job:
 				return
 		var bz = m.world.outer.bazaar
-		if bz:
-			for s in bz.sellers:
-				if String(s.get("shop", "")) == "tools" and s.has("front"):
-					await go(s["front"])
-					if id != job:
-						return
-					face((s["node"] as Node3D).global_position)
-					say("Почім, куме, сокири? Подивлюся, поки баба купує.", 3.0)
-					break
-		var t := 0.0
-		while id == job and not g.trip_done and g.doing == "trip" and t < 240.0:
-			await wait(1.0)
-			t += 1.0
+		if kind == "church":
+			await _stroll_market(id, g, bz)
+		else:
+			if bz:
+				for s in bz.sellers:
+					if String(s.get("shop", "")) == "tools" and s.has("front"):
+						await go(s["front"])
+						if id != job:
+							return
+						face((s["node"] as Node3D).global_position)
+						say("Почім, куме, сокири? Подивлюся, поки баба купує.", 3.0)
+						break
+			var t := 0.0
+			while id == job and not g.trip_done and g.doing == "trip" and t < 240.0:
+				await wait(1.0)
+				t += 1.0
 		if id != job:
 			return
 		say("Ходімо, бабо, до воза.", 2.0)
@@ -2936,6 +2939,39 @@ func granny_trip(kind: String) -> void:
 		return
 	granny_ride = ""
 	await _trip_home(id, cart, GATE_BACK)
+
+
+const STROLL_SAY := {"tools": "Гарні сокири! А почім?", "fruit": "Яблучка в кумів гарні цього року.", "bread": "Хлібом пахне — аж слинка тече!",
+	"sweets": "Онукам би гостинця…", "sausage": "Ковбаска — пальчики оближеш!"}
+
+
+func _stroll_market(id: int, g, bz) -> void:
+	## Поки бабуся в церкві, дід ходить по ринку: від ларька до ларька, придивляється до товару, перекидається словом
+	## з продавцями. Закінчує, коли бабуся повернулась із церкви (trip_done) чи покинула поїздку.
+	var stops: Array = []
+	if bz:
+		for s in bz.sellers:
+			if s.has("front") and not s.get("priest", false) and s.has("shop"):
+				stops.append(s)
+	stops.shuffle()
+	var t0 := Time.get_ticks_msec()
+	var i := 0
+	while id == job and not g.trip_done and g.doing == "trip" and Time.get_ticks_msec() - t0 < 300000:
+		if stops.is_empty() or bz.is_away(stops[i % stops.size()]):
+			i += 1
+			await wait(1.0)
+			continue
+		var s: Dictionary = stops[i % stops.size()]
+		i += 1
+		await go(s["front"])
+		if id != job:
+			return
+		face((s["node"] as Node3D).global_position)
+		say(String(STROLL_SAY.get(String(s.get("shop", "")), "Є на що подивитись!")), 2.5)
+		var w := 0.0
+		while id == job and not g.trip_done and g.doing == "trip" and w < 5.0:
+			await wait(0.5)
+			w += 0.5
 
 
 func _wait_granny(id: int, g, on: bool) -> bool:

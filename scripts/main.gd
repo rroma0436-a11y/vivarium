@@ -1179,14 +1179,14 @@ func _on_action(name: String) -> void:
 			_follow_later(grandpa)
 		"gr_talk":
 			_granny_talk()
-		"gr_milk", "gr_hens", "gr_cook", "gr_garden", "gr_market", "gr_rest", "gr_forest":
+		"gr_milk", "gr_hens", "gr_cook", "gr_garden", "gr_market", "gr_rest", "gr_forest", "gr_church":
 			if granny == null:
 				hud.toast("Немає моделі бабусі — завантаж на GitHub файл models_13.zip", 5.0)
 				return
 			if name != "gr_rest" and (Game.is_night() or not granny.on_time()):
 				granny.say("Ніч надворі, онучку. Завтра зранку!", 2.5)
 				return
-			if name in ["gr_market", "gr_forest"]:
+			if name in ["gr_market", "gr_forest", "gr_church"]:
 				if garden_cart == null or garden_horse == null or grandpa == null:
 					hud.toast("Немає моделі коня чи воза — завантаж на GitHub файл models_11.zip", 5.0)
 					return
@@ -1205,8 +1205,8 @@ func _on_action(name: String) -> void:
 					granny.garden_job()
 				"gr_rest":
 					granny.rest_job()
-				"gr_market", "gr_forest":
-					var k := "market" if name == "gr_market" else "forest"
+				"gr_market", "gr_forest", "gr_church":
+					var k: String = {"gr_market": "market", "gr_forest": "forest", "gr_church": "church"}[name]
 					grandpa.cancel_job()
 					grandpa.granny_trip(k)
 					granny.trip_job(k)
