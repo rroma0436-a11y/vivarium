@@ -44,6 +44,10 @@ const EXTRA_COL := {
 }
 
 static func swamp_sd(p: Vector3) -> float:
+	## Усі виклики відкидають місця з малим значенням, тому на галявині лісника (ForesterSite) повертаємо «дуже глибоко»:
+	## гриби, трави й пеньки там не ростуть.
+	if ForesterSite.near(Vector2(p.x, p.z), 0.5):
+		return -1000.0
 	var d := Vector2(p.x - SWAMP_C.x, p.z - SWAMP_C.z)
 	var a := atan2(d.y, d.x)
 	return d.length() - 18.0 * (1.0 + 0.22 * sin(3.0 * a + 1.0) + 0.13 * sin(5.0 * a + 2.0) + 0.09 * sin(2.0 * a + 0.5))

@@ -21,6 +21,7 @@ var sellers: Array = []          # [вузол, AnimationPlayer]
 var map_houses: Array = []       # [x, z] для мапи
 var map_road_pts: Array = []     # точки доріг базару для мапи [x, z]
 var inside = null                # будівля, в якій зараз Ніка (або null)
+var forester: ForesterHut        # будинок лісника в північному лісі й сам лісник
 var village_spots: Array = []    # хати старого села: [позиція у світі, поворот (рад), зелена?]
 static var extra_areas: Array = []   # Rect2 довкола хат старого села (там теж діють стіни й підлога)
 var _acc := 0.0
@@ -154,6 +155,8 @@ func build() -> void:
 	_add_sheds()
 	_setup_routes()
 	_make_villagers()
+	forester = ForesterHut.new()
+	forester.build(self)
 
 
 func _add_sheds() -> void:
@@ -838,6 +841,8 @@ func step(delta: float, who: Array, cam: Vector3, me := Vector3.INF) -> void:
 		if s.has("route"):
 			_routine(s, delta)
 	_sermon(delta)
+	if forester:
+		forester.step(delta, cam, me)
 	for s in sellers:
 		if is_away(s) or float(s.get("talk_t", 0.0)) > 0.0:
 			pass

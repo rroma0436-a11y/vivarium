@@ -1874,7 +1874,7 @@ func _thicken_north_forest(kinds: Array, chunk: float, buckets: Dictionary) -> v
 			var p0: Vector3 = it[0]
 			var q0 := Vector2(p0.x, p0.z)
 			if q0.distance_to(fc) < FOREST_R + 3.0:
-				if swamp_sd(p0) > 4.0 and not _near_forest_road(q0, 3.0):
+				if swamp_sd(p0) > 4.0 and not _near_forest_road(q0, 3.0) and not ForesterSite.near(q0, 0.6):
 					var kk := String(key)
 					moved.append([kk.substr(kk.find("_", kk.find("_") + 1) + 1), it])
 			else:
@@ -1914,7 +1914,7 @@ func _thicken_north_forest(kinds: Array, chunk: float, buckets: Dictionary) -> v
 		var ang := rf.randf() * TAU
 		var th := rf.randf_range(hr[0], hr[1])
 		var q := Vector2(p.x, p.z)
-		if p.length() > LIMIT + 25.0 or swamp_sd(p) < 3.5 or _near_forest_road(q, 3.5) or not Models.exists(k):
+		if p.length() > LIMIT + 25.0 or swamp_sd(p) < 3.5 or _near_forest_road(q, 3.5) or ForesterSite.near(q, 0.6) or not Models.exists(k):
 			continue
 		var c := Vector2i(floori(p.x / cell), floori(p.z / cell))
 		if used.has(c):
