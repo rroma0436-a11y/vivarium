@@ -738,11 +738,6 @@ func _tap_object(kind: String) -> void:
 					hud.toast("Кермуй джойстиком; «Готово» — дідусь поставить трактор під навіс", 3.5)
 				elif tractor.state == "parked" and grandpa.doing not in ["plow", "tractor"]:
 					hud.show_tractor_menu()
-		"volga":
-			if _ctl_girl and volga:
-				start_mount("volga", volga)
-			else:
-				hud.toast("Волга. Керуй Нікою — і вона сяде за кермо та поїде куди захоче!", 3.0)
 		"orchard_tree":
 			if orchard and hit_area and hit_area.has_meta("tree"):
 				var ti: int = hit_area.get_meta("tree")
@@ -3397,7 +3392,7 @@ func _run_demo() -> void:
 			start_girl_control()
 		elif s.begins_with("mount:"):
 			var k := s.substr(6)
-			start_mount(k, {"combine": combine, "tractor": tractor, "bike": bike, "volga": volga, "horse": _near_saddle_horse()}.get(k))
+			start_mount(k, {"combine": combine, "tractor": tractor, "bike": bike, "horse": _near_saddle_horse()}.get(k))
 		elif s == "dismount":
 			dismount()
 		elif s.begins_with("meet:"):
@@ -3740,7 +3735,6 @@ func _near_saddle_horse():
 	return best
 var bike: Node3D = null
 var combine: Node3D = null
-var volga: Node3D = null                # «Волга» Ніки: стоїть у дворі, їздить будь-куди (volga.gd)
 var _mount: Node3D = null
 var _mount_block := Vector3.INF                 # приступка, з якої Ніка сідає на коня (INF — сідає з землі)
 var _mount_kind := ""
@@ -3786,153 +3780,6 @@ func _spawn_ride_things() -> void:
 		if not combine.setup():
 			combine.queue_free()
 			combine = null
-	if ResourceLoader.exists("res://assets/models/volga.glb"):
-		volga = preload("res://scripts/volga.gd").new()
-		volga.name = "Volga"
-		world.yard_root.add_child(volga)
-		volga.position = VOLGA_PARK
-		volga.rotation.y = VOLGA_YAW
-		if not volga.setup():
-			volga.queue_free()
-			volga = null
-
-
-# ------------------------------------------------------------------ Волга Ніки: стоїть у дворі, їздить будь-куди
-const VOLGA_PARK := Vector3(-11.5, 0, 58.9)     # у дворі Ніччиної хати (двір x −22.4…−8.8, z 49.5…61.5), носом до хвіртки
-const VOLGA_YAW := 2.47
-const NIKA_YARD := Rect2(-22.4, 49.5, 13.6, 12.0)
-const NIKA_GATE_IN := Vector3(-10.4, 0, 55.5)    # хвіртка двору Ніки: зсередини й ззовні
-const NIKA_GATE_OUT := Vector3(-7.2, 0, 55.5)
-var _volga_leaving := false
-
-
-func _volga_route_to(n: Node3D) -> Array:
-	## До водійських дверей Волги; якщо Волга у дворі, а Ніка надворі (чи навпаки) — через хвіртку.
-	var tgt: Vector3 = n.to_global(n.DOOR)
-	var gp: Vector3 = girl.global_position
-	var in_g := NIKA_YARD.has_point(Vector2(gp.x, gp.z))
-	var in_t := NIKA_YARD.has_point(Vector2(tgt.x, tgt.z))
-	if in_g and not in_t:
-		return [NIKA_GATE_IN, NIKA_GATE_OUT, Vector3(tgt.x, 0, tgt.z)]
-	if in_t and not in_g:
-		var r: Array = []
-		if gp.x < -8.0:
-			var zz := 47.0 if gp.z < 55.5 else 64.0       # західніше двору — спершу обходимо тин (з півночі чи півдня) до дороги
-			r = [Vector3(gp.x, 0, zz), Vector3(-5.5, 0, zz), NIKA_GATE_OUT]
-		else:
-			r = _girl_route_to(NIKA_GATE_OUT)
-		r.append(NIKA_GATE_IN)
-		r.append(Vector3(tgt.x, 0, tgt.z))
-		return r
-	return _girl_route_to(tgt)
-
-
-func _volga_board() -> void:
-	## Ніка стоїть біля водійських дверей, сідає в салон (всередині її не видно) — Волга заводиться.
-	var v := _mount
-	_girl_face(v.to_global(Vector3(0, 0, v.DOOR.z)))
-	girl.say(["Поїхали!", "Тр-р-р, заводжу!", "Пристебнулась!"][randi() % 3], 1.8)
-	await get_tree().create_timer(0.6).timeout
-	if _mount_state != "mount" or _mount != v:
-		return
-	girl.mounting = true
-	girl.visible = false
-	v.nika_begin()
-	_volga_leaving = false
-	_cab_steer = 0.0
-
-
-func _volga_drive(delta: float) -> void:
-	var m := _mount
-	var j: Vector2 = hud.flight.joy
-	if _volga_leaving:
-		j = Vector2.ZERO
-	var thr := j.y
-	if absf(thr) < 0.15 and absf(j.x) > 0.3:
-		thr = 0.3                                  # лише кермо — тихо їде вперед і повертає
-	var vmax := 16.0                               # швидкість — наскільки відхилено джойстик
-	var want := 0.0
-	if thr > 0.12:
-		want = vmax * clampf(thr, 0.0, 1.0)
-	elif thr < -0.12:
-		want = -3.5 * clampf(-thr, 0.0, 1.0)
-	# на швидкості кермо «тугіше»; повертає машина лише на ходу
-	var k := 1.0 - 0.55 * clampf(absf(_mount_v) / 14.0, 0.0, 1.0)
-	_cab_steer = move_toward(_cab_steer, -clampf(j.x, -1.0, 1.0) * 0.55 * k, delta * 1.6)
-	_old_yaw = m.rotation.y
-	m.rotation.y = wrapf(m.rotation.y + _mount_v * tan(_cab_steer) / m.WHEELBASE * delta, -PI, PI)
-	var acc := 3.6
-	if want == 0.0:
-		acc = 6.5 if _volga_leaving else 3.0
-	elif want * _mount_v < 0.0:
-		acc = 6.5
-	elif absf(want) < absf(_mount_v):
-		acc = 4.0
-	_mount_v = move_toward(_mount_v, want, delta * acc)
-	var old: Vector3 = m.global_position
-	var fw := Vector3(sin(m.rotation.y), 0, cos(m.rotation.y))
-	var p := _mount_move(old, fw * _mount_v * delta, 0.8, delta)
-	# ніс (їдемо вперед) чи корма (назад) упираються в хату, дерево, паркан чи людину — стоїмо
-	var bz = world.outer.bazaar
-	var sk := [m, girl]
-	for off in [m.HALF_LEN, -m.HALF_LEN]:
-		if (p - old).dot(fw * off) <= 0.0:
-			continue
-		var e: Vector3 = p + fw * off
-		var hit: bool = Util.push_solids(e, 0.9, sk).distance_to(e) > 0.01
-		if not hit and (bz == null or not bz.in_area(e)):
-			hit = Obstacles.push_out(e, 0.7, 0.0, girl._obs()).distance_to(e) > 0.03
-		if hit:
-			m.rotation.y = _old_yaw
-			p = old
-			_mount_v = 0.0
-			break
-	if absf(_mount_v) > 1.0 and p.distance_to(old) < absf(_mount_v) * delta * 0.3:
-		_mount_v = move_toward(_mount_v, 0.0, delta * 8.0)          # уперлися — гальмуємо
-	m.global_position = Vector3(p.x, Util.bridge_y(p), p.z)
-	m.ride_anim(_mount_v, _cab_steer, delta)
-	girl.global_position = m.global_position          # Ніка в салоні — світ бачить її там, де Волга
-	_mount_follow(delta, absf(_mount_v) > 0.4)
-	if _volga_leaving and absf(_mount_v) < 0.25:
-		_volga_leaving = false
-		_volga_exit()
-
-
-func _volga_exit() -> void:
-	## Волга стала — Ніка виходить з лівого боку (якщо там не пройти — з правого чи ззаду) й іде далі пішки.
-	var m := _mount
-	m.ride_anim(0.0, 0.0, 0.016)
-	var spot := _volga_exit_spot(m)
-	girl.visible = true
-	girl.mount_off_now(spot)
-	girl.rotation.y = m.rotation.y + PI / 2.0
-	_leave_mount(m, "volga")
-	_mount_state = ""
-	_mount = null
-	_mount_kind = ""
-	_mount_v = 0.0
-	hud.flight.land_text = ""
-	girl.solid_skip = []
-	_girl_goal = Vector3.INF
-	girl.say(["Приїхали!", "Ну й покатались!", "Волжанка — молодець!"][randi() % 3], 1.8)
-
-
-func _volga_exit_spot(m: Node3D) -> Vector3:
-	var bz = world.outer.bazaar
-	var rz: float = world.outer.RIVER_Z
-	for off in [Vector3(1.4, 0, 0.3), Vector3(-1.4, 0, 0.3), Vector3(0, 0, -3.0), Vector3(0, 0, 3.0)]:
-		var p: Vector3 = m.to_global(off)
-		p.y = 0.0
-		if absf(p.z - rz) < 5.5 and absf(p.x) > 1.6:
-			continue                                       # біля річки — не в воду
-		if bz and bz.building_at(p) != null:
-			continue
-		if (bz == null or not bz.in_area(p)) and Obstacles.push_out(p, 0.35, 0.0, girl._obs()).distance_to(p) > 0.03:
-			continue
-		if Util.push_solids(p, 0.4, [m, girl]).distance_to(p) > 0.01:
-			continue
-		return p
-	return m.to_global(Vector3(1.4, 0, 0.3))
 
 
 func _girl_route_to(p: Vector3) -> Array:
@@ -3998,9 +3845,6 @@ func start_mount(kind: String, n: Node3D) -> void:
 		var c: Dictionary = n.cab_points()
 		_g_route = _girl_route_to(n.to_global(c["climb"]))
 		girl.say("Залізу в кабіну!" if kind == "combine" else "Покатаюсь на тракторі!", 2.0)
-	elif kind == "volga":
-		_g_route = _volga_route_to(n)
-		girl.say("Поїду на Волзі!", 2.0)
 	else:
 		_g_route = _girl_route_to(n.to_global(Vector3(0.42, 0, -0.05)))
 		girl.say("Покатаюсь на велосипеді!", 2.0)
@@ -4085,8 +3929,6 @@ func _do_mount() -> void:
 	elif _mount_kind == "car":
 		_mount.nika_begin()
 		await girl.mount_car(_mount)
-	elif _mount_kind == "volga":
-		await _volga_board()
 	else:
 		await girl.mount_bike(_mount)
 	if _mount_state != "mount":
@@ -4099,10 +3941,6 @@ func _do_mount() -> void:
 		hud.flight.land_text = "Додому"
 		hud.toast("Джойстик: вгору — газ, вниз — гальмо, вбік — кермо. Проїдь лінію старту — і піде час кола!", 5.0)
 		return
-	if _mount_kind == "volga":
-		hud.flight.land_text = "Вийти"
-		hud.toast("Джойстик: вгору — газ, вниз — назад, вбік — кермо. «Вийти» — вилізти з Волги", 5.0)
-		return
 	hud.flight.land_text = "Злізти"
 	hud.toast("Джойстик — їхати, «Меню» — керування саме цим транспортом, «Злізти» — на землю", 4.0)
 
@@ -4112,9 +3950,6 @@ func dismount() -> void:
 		return
 	if _mount_kind == "car":
 		race_exit()
-		return
-	if _mount_kind == "volga":
-		_volga_leaving = true                      # спершу гальмує, тоді виходить
 		return
 	_auto_ride = []
 	_mount_state = "dismount"
@@ -4287,12 +4122,6 @@ func _mount_force_off() -> void:
 	if _mount_kind == "car":
 		race_exit()
 		return
-	if _mount_kind == "volga":
-		if _mount_state == "ride":
-			_volga_leaving = true
-		elif _mount_state == "come":
-			_mount_cancel()
-		return
 	if _mount_state == "come":
 		_mount_cancel()
 		return
@@ -4340,7 +4169,7 @@ func _leave_mount(m: Node3D, kind: String) -> void:
 			m.solid(true)
 		"tractor":
 			m.nika_end()
-		"car", "volga":
+		"car":
 			m.nika_end()
 
 
@@ -4401,9 +4230,6 @@ func _mount_drive(delta: float) -> void:
 		return
 	if _mount_kind == "car":
 		_car_drive(delta)
-		return
-	if _mount_kind == "volga":
-		_volga_drive(delta)
 		return
 	var j: Vector2 = hud.flight.joy
 	var fast: bool = j.length() > 0.9
@@ -4541,8 +4367,8 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 		rig.inside_box = AABB()
 	var m := _mount
 	var base: Vector3 = m.global_position if m and is_instance_valid(m) else girl.global_position
-	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9, "volga": 1.4}.get(_mount_kind, 1.0)
-	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2, "volga": 8.0}.get(_mount_kind, 4.2)
+	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9}.get(_mount_kind, 1.0)
+	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2}.get(_mount_kind, 4.2)
 	rig.focus = base + Vector3(0, fy, 0)
 	rig.target = rig.target.lerp(rig.focus, 1.0 - exp(-delta * 8.0))
 	var k := 1.0 - exp(-delta * 2.0)
@@ -4558,7 +4384,7 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 # Торкнувся будь-кого (людей, тварин, Beep, продавців — і тих, кого додамо потім), коли керуєш Нікою:
 # вона йде до нього, вітається, той відповідає, далі — звичайні справи цього персонажа (меню).
 # Гриби, ягоди й яблука Ніка збирає сама у свій кошик.
-const NOT_CHARACTERS := ["bike", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "volga", "bz_furn", "girl", "house", "room_exit", "bench",
+const NOT_CHARACTERS := ["bike", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "bz_furn", "girl", "house", "room_exit", "bench",
 	"plane", "bowl", "cart", "garden_cart", "gold_flower", "stall", "pies", "well", "terrarium", "drone", "firefly"]
 const BIG_ANIMALS := ["horse", "bull", "cow", "dragon"]
 const SMALL_ANIMALS := ["puppy", "hare", "bird", "gecko", "cat"]
