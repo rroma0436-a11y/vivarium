@@ -45,11 +45,18 @@ func _down_rect() -> Rect2:
 var center_btns := false              # екскаватор: «Злізти» й «Меню» — посередині знизу (праворуч — його джойстик і кнопки)
 
 
+var compact := false                  # екскаватор «з кабіни»: кнопки менші, прозорі й притиснуті до низу — не закривають огляд
+
+
 func _home_rect() -> Rect2:
+	if compact and center_btns:
+		return Rect2(size.x * 0.5 - 65, size.y - 74, 130, 58)
 	return Rect2(size.x * 0.5 - 95 if center_btns else size.x - 390, size.y - 130, 190, 90)
 
 
 func _land_rect() -> Rect2:
+	if compact and center_btns:
+		return Rect2(size.x * 0.5 - 65, size.y - 138, 130, 58)
 	return Rect2(size.x * 0.5 - 95 if center_btns else size.x - 390, size.y - 240, 190, 90)
 
 
@@ -160,13 +167,13 @@ func _draw() -> void:
 
 func _button(r: Rect2, big: String, small: String, down: bool, col: Color) -> void:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = col.darkened(0.15) if down else Color(col, 0.9)
+	sb.bg_color = col.darkened(0.15) if down else Color(col, 0.45 if compact and center_btns else 0.9)
 	sb.set_corner_radius_all(24)
 	sb.shadow_color = Color(0.1, 0.05, 0.2, 0.25)
 	sb.shadow_size = 2 if down else 6
 	sb.shadow_offset = Vector2(0, 3)
 	draw_style_box(sb, r)
-	var fs := 46 if small != "" else 28
+	var fs := 46 if small != "" else (22 if compact and center_btns else 28)
 	var tw := _font.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var y := r.position.y + r.size.y * (0.58 if small != "" else 0.62)
 	draw_string(_font, Vector2(r.position.x + (r.size.x - tw) / 2.0, y), big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
