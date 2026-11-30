@@ -924,6 +924,9 @@ func _on_action(name: String) -> void:
 	if name.begins_with("th_"):
 		_hitch_do(name)
 		return
+	if name == "race_silver" or name == "race_blue":
+		race_enter(name.trim_prefix("race_"))
+		return
 	if name.begins_with("vm_"):
 		_vehicle_do(name)
 		return
@@ -2132,7 +2135,7 @@ func _nika_do(what: String) -> void:
 		"nk_tractor":
 			start_mount("tractor", tractor)
 		"nk_race":
-			race_enter()
+			race_choose()
 		"nk_jump":
 			_girl_goal = Vector3.INF
 			_goal_route = []
@@ -3737,7 +3740,8 @@ var _mount_state := ""                          # come / mount / ride / dismount
 var _mount_v := 0.0
 var _mount_body: CharacterBody3D
 var race: Node3D = null                 # автодром (race_track.gd) — будується при першій поїздці
-var race_car: Node3D = null             # гоночне авто (race_car.gd)
+var race_car: Node3D = null             # гоночне авто, на якому зараз їде Ніка (race_car.gd)
+var race_cars := {}                     # обидва авто на піті: "silver", "blue"
 var _race_on := false
 var _race_busy := false
 var _race_back := Vector3.ZERO          # де була Ніка до поїздки
@@ -3979,24 +3983,39 @@ func _ensure_race() -> void:
 	race.position = race.CENTER
 	race.hud_ref = hud
 	race.build()
-	race_car = preload("res://scripts/race_car.gd").new()
-	race_car.name = "RaceCar"
-	race.add_child(race_car)
-	if not race_car.setup():
-		race_car.queue_free()
-		race_car = null
-		return
+	var slot := 0
+	for which in ["silver", "blue"]:
+		var rc = preload("res://scripts/race_car.gd").new()
+		rc.name = "RaceCar_" + which
+		race.add_child(rc)
+		if not rc.setup(which):
+			rc.queue_free()
+			continue
+		rc.set_meta("slot", slot)
+		slot += 1
+		race_cars[which] = rc
+		race.place_at_pit(rc)
 	race.hit.connect(func(v: float):
 		if girl and _race_on:
 			girl.say(["Ой!", "Бум! Обережно!", "Ай, відбійник!"][randi() % 3], 1.4))
 
 
-func race_enter() -> void:
+func race_choose() -> void:
+	## Перед поїздкою: яке авто взяти.
+	if _race_on or _race_busy or girl == null or _mount_state != "" or _acting != "" or girl.mounting:
+		return
+	hud.show_choice("Яке авто взяти?", [
+		["race_silver", "Класичне сріблясте", Color(0.55, 0.58, 0.65)],
+		["race_blue", "Блакитне з крилом (швидше)", Color(0.25, 0.5, 0.85)]], Color(0.85, 0.2, 0.18))
+
+
+func race_enter(which := "silver") -> void:
 	## Ніка їде на автодром: екран темніє — вона вже в гоночному авто на піт-майданчику біля старту.
 	if _race_on or _race_busy or girl == null or _mount_state != "" or _acting != "" or girl.mounting:
 		return
 	_race_busy = true
 	_ensure_race()
+	race_car = race_cars.get(which, null)
 	if race_car == null:
 		_race_busy = false
 		hud.toast("Гоночне авто ще не завантажилось…", 2.5)

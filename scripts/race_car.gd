@@ -3,15 +3,31 @@ extends Node3D
 ## кермо (зроблене кодом) обертається. Вперед — вісь +Z, лівий бік — +X.
 ## Ніка сидить у кокпіті: SEAT_HIPS — стегна, FEET — ступні на педалях, руки — на ободі керма.
 
-const MODEL := "res://assets/models/race_car.glb"
-const SEAT_HIPS := Vector3(0.0, 0.41, -0.24)
-const FEET := [Vector3(0.07, 0.40, 0.12), Vector3(-0.07, 0.40, 0.12)]    # ліва, права ступня
-const WHEEL_R := 0.28
-const WHEELBASE := 1.24
-const SW_C := Vector3(0.0, 0.80, 0.05)           # центр керма
-const SW_R := 0.11                               # радіус обода
-const SW_TILT := 0.62                            # нахил площини керма від вертикалі (рад)
+## Два авто. seat/feet/sw_* — у системі авто (+Z вперед, +X ліворуч); *_k — множники швидкості, розгону й зчеплення.
+const VARIANTS := {
+	"silver": {"title": "Класичне сріблясте", "model": "res://assets/models/race_car.glb",
+		"seat": Vector3(0.0, 0.41, -0.24), "feet": [Vector3(0.07, 0.40, 0.12), Vector3(-0.07, 0.40, 0.12)],
+		"sw_c": Vector3(0.0, 0.80, 0.05), "sw_r": 0.11, "tilt": 0.62, "r_front": 0.28, "r_rear": 0.28,
+		"speed_k": 1.0, "acc_k": 1.0, "grip_k": 1.0},
+	"blue": {"title": "Блакитне з крилом", "model": "res://assets/models/race_car2.glb",
+		"seat": Vector3(0.0, 0.43, -0.30), "feet": [Vector3(0.07, 0.40, 0.06), Vector3(-0.07, 0.40, 0.06)],
+		"sw_c": Vector3(0.0, 0.86, -0.03), "sw_r": 0.11, "tilt": 1.0, "r_front": 0.33, "r_rear": 0.414,
+		"speed_k": 1.08, "acc_k": 1.15, "grip_k": 1.15},
+}
 const STEER_RATIO := 3.0                         # кермо крутиться в стільки разів більше за колеса
+
+var variant := "silver"
+var SEAT_HIPS := Vector3(0.0, 0.41, -0.24)       # стегна Ніки
+var FEET: Array = []                             # ліва, права ступня
+var speed_k := 1.0
+var acc_k := 1.0
+var grip_k := 1.0
+var _sw_c := Vector3.ZERO
+var _sw_r := 0.11
+var _sw_tilt := 0.62
+var _r_front := 0.28
+var _r_rear := 0.28
+var _spin_f := 0.0
 
 var model: Node3D
 var area: Area3D
@@ -30,10 +46,22 @@ var _phase := 0.0
 var _rpm := 0.0
 
 
-func setup() -> bool:
-	if not ResourceLoader.exists(MODEL):
+func setup(which := "silver") -> bool:
+	var v: Dictionary = VARIANTS[which]
+	if not ResourceLoader.exists(v["model"]):
 		return false
-	model = load(MODEL).instantiate()
+	variant = which
+	SEAT_HIPS = v["seat"]
+	FEET = v["feet"]
+	_sw_c = v["sw_c"]
+	_sw_r = v["sw_r"]
+	_sw_tilt = v["tilt"]
+	_r_front = v["r_front"]
+	_r_rear = v["r_rear"]
+	speed_k = v["speed_k"]
+	acc_k = v["acc_k"]
+	grip_k = v["grip_k"]
+	model = load(v["model"]).instantiate()
 	add_child(model)
 	for k in ["FL", "FR", "RL", "RR"]:
 		_wheels[k] = model.find_child("Wheel" + k, true, false)
@@ -47,9 +75,9 @@ func setup() -> bool:
 
 func _make_wheel() -> void:
 	## Кермо: тонкий обід, дві спиці й колонка. Вісь обода дивиться на водія (назад і вгору).
-	_sw_n = Vector3(0, cos(SW_TILT), -sin(SW_TILT)).normalized()
+	_sw_n = Vector3(0, cos(_sw_tilt), -sin(_sw_tilt)).normalized()
 	_sw = Node3D.new()
-	_sw.position = SW_C
+	_sw.position = _sw_c
 	_sw.basis = Basis(Quaternion(Vector3.UP, _sw_n))
 	add_child(_sw)
 	var wood := Util.mat(Color(0.32, 0.2, 0.1), 0.6)
@@ -58,8 +86,8 @@ func _make_wheel() -> void:
 	_sw.add_child(_rim)
 	var torus := MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = SW_R - 0.014
-	tm.outer_radius = SW_R + 0.014
+	tm.inner_radius = _sw_r - 0.014
+	tm.outer_radius = _sw_r + 0.014
 	tm.rings = 24
 	tm.ring_segments = 8
 	torus.mesh = tm
@@ -69,7 +97,7 @@ func _make_wheel() -> void:
 	for ang in [0.0, PI / 2.0]:
 		var sp := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(SW_R * 2.0, 0.01, 0.014)
+		bm.size = Vector3(_sw_r * 2.0, 0.01, 0.014)
 		sp.mesh = bm
 		sp.material_override = metal
 		sp.rotation.y = ang
@@ -90,7 +118,7 @@ func _make_wheel() -> void:
 func grip_global(left: bool) -> Vector3:
 	## Де тримається кисть: «за дев'ятою й третьою» на ободі, трохи ближче до водія. Кермо крутиться — руки їдуть разом з ним.
 	var a := steer * STEER_RATIO
-	var p := Vector3(SW_R if left else -SW_R, 0.0, 0.0).rotated(Vector3.UP, a)
+	var p := Vector3(_sw_r if left else -_sw_r, 0.0, 0.0).rotated(Vector3.UP, a)
 	return _sw.to_global(p + Vector3(0, 0.02, 0))
 
 
@@ -126,11 +154,12 @@ func nika_end() -> void:
 func _process(delta: float) -> void:
 	if model == null:
 		return
-	_spin = fposmod(_spin + speed * delta / WHEEL_R, TAU)
+	_spin_f = fposmod(_spin_f + speed * delta / _r_front, TAU)
+	_spin = fposmod(_spin + speed * delta / _r_rear, TAU)
 	for k in _spins:
 		var s: Node3D = _spins[k]
 		if s:
-			s.rotation.x = _spin
+			s.rotation.x = _spin_f if String(k).begins_with("F") else _spin
 	for k in ["FL", "FR"]:
 		var w: Node3D = _wheels.get(k)
 		if w:

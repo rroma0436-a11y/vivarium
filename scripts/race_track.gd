@@ -542,7 +542,9 @@ func _say(text: String, secs: float) -> void:
 
 # ------------------------------------------------------------------ авто: постановка й фізика
 func place_at_pit(c: Node3D) -> void:
+	## Авто стоїть на піт-майданчику: кожне — на своєму місці (meta «slot»), лицем уздовж траси.
 	var f := _pit_frame()
+	f = f * Transform3D(Basis.IDENTITY, Vector3(0, 0, -3.8 if int(c.get_meta("slot", 0)) == 0 else 3.8))
 	c.global_transform = Transform3D(f.basis, CENTER + f.origin)
 	speed = 0.0
 	_hint = START_IDX - PIT_BACK
@@ -570,12 +572,12 @@ func drive(c: Node3D, joy: Vector2, fast: bool, delta: float) -> float:
 	var ad := absf(float(q["d"]))
 	var grass := ad > ROAD_W * 0.5 + KERB_W
 	var thr := joy.y
-	var vmax := V_BOOST if fast else V_MAX
+	var vmax := (V_BOOST if fast else V_MAX) * float(c.speed_k)
 	if grass:
 		vmax = minf(vmax, V_GRASS)
 	if thr > 0.1:
 		if speed < vmax:
-			speed += ACC * (1.0 - maxf(speed, 0.0) / vmax) * thr * delta + 1.5 * delta
+			speed += ACC * float(c.acc_k) * (1.0 - maxf(speed, 0.0) / vmax) * thr * delta + 1.5 * delta
 		else:
 			speed = move_toward(speed, vmax, 14.0 * delta)
 	elif thr < -0.1:
@@ -592,7 +594,7 @@ func drive(c: Node3D, joy: Vector2, fast: bool, delta: float) -> float:
 	var maxst := 0.55 / (1.0 + absf(speed) / 9.0)
 	var st := -clampf(joy.x, -1.0, 1.0) * maxst
 	var yr := speed * tan(st) / ARCADE_L
-	var lim_rate := A_LAT / maxf(absf(speed), 1.0)
+	var lim_rate := A_LAT * float(c.grip_k) / maxf(absf(speed), 1.0)
 	yr = clampf(yr, -lim_rate, lim_rate)
 	c.rotation.y = wrapf(c.rotation.y + yr * delta, -PI, PI)
 	var fwd := Vector2(sin(c.rotation.y), cos(c.rotation.y))
