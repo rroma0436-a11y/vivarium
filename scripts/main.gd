@@ -4257,8 +4257,6 @@ func _excav_set_fpv(on: bool) -> void:
 		girl.visible = not on
 	hud.excav.fpv_on = on
 	hud.excav.queue_redraw()
-	hud.flight.compact = on
-	hud.flight.queue_redraw()
 
 
 func _excav_drive(delta: float) -> void:

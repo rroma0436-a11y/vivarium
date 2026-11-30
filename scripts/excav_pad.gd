@@ -40,15 +40,11 @@ func _btn_rect(k: int) -> Rect2:
 
 
 func _dig_rect() -> Rect2:
-	if fpv_on:
-		return Rect2(size.x * 0.5 - 65, size.y - 202, 130, 58)
-	return Rect2(size.x * 0.5 - 95, size.y - 350, 190, 90)
+	return Rect2(175, size.y - 420, 150, 70)      # над лівим джойстиком
 
 
 func _view_rect() -> Rect2:
-	if fpv_on:
-		return Rect2(size.x * 0.5 - 65, size.y - 266, 130, 58)
-	return Rect2(size.x * 0.5 - 95, size.y - 460, 190, 90)
+	return Rect2(15, size.y - 420, 150, 70)
 
 
 func set_suspended(on: bool) -> void:
@@ -155,10 +151,10 @@ func _draw() -> void:
 		draw_rect(r, Color(1, 1, 1, 0.8), false, 3.0)
 		_text(r, labels[k], 40, Color(0.2, 0.15, 0.05, 1) if on else Color(1, 1, 1, 0.95))
 	var dr := _dig_rect()
-	draw_rect(dr, Color(0.85, 0.5, 0.15, (0.85 if dig_on else 0.4) * (0.6 if fpv_on else 1.0)), true)
+	draw_rect(dr, Color(0.85, 0.5, 0.15, 0.85 if dig_on else 0.4), true)
 	draw_rect(dr, Color(1, 1, 1, 0.8), false, 3.0)
-	_text(dr, "Стоп" if dig_on else "Копати", 22 if fpv_on else 30)
+	_text(dr, "Стоп" if dig_on else "Копати", 24)
 	var vr := _view_rect()
-	draw_rect(vr, Color(0.3, 0.55, 0.8, 0.5 if fpv_on else 0.4), true)
+	draw_rect(vr, Color(0.3, 0.55, 0.8, 0.85 if fpv_on else 0.4), true)
 	draw_rect(vr, Color(1, 1, 1, 0.8), false, 3.0)
-	_text(vr, "Вид: кабіна" if fpv_on else "Вид: ззовні", 19 if fpv_on else 26)
+	_text(vr, "Вид: кабіна" if fpv_on else "Вид: ззовні", 18)
