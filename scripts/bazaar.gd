@@ -2015,8 +2015,9 @@ func _village_props() -> void:
 			var along := (p1 - p0).normalized()
 			var g: float = sd[3]
 			var gc := Vector3(g, 0, p0.z) if absf(along.x) > 0.5 else Vector3(p0.x, 0, g)
-			segs.append([p0, gc - along * 0.75])
-			segs.append([gc + along * 0.75, p1])
+			var gh := 1.8 if (k == 1 and side == 0.0) else 0.75        # двір Ніки: широкий в'їзд для Волги (без хвіртки)
+			segs.append([p0, gc - along * gh])
+			segs.append([gc + along * gh, p1])
 		var si := 0
 		for sg in segs:
 			var a: Vector3 = pos + bs * (sg[0] as Vector3)
@@ -2035,7 +2036,9 @@ func _village_props() -> void:
 		var gate_xf := Transform3D(bs, pos + bs * Vector3(gx, 0, zf))
 		if side != 0.0:
 			gate_xf = Transform3D(bs * Basis(Vector3.UP, PI / 2.0), pos + bs * Vector3(side * hx, 0, gz))
-		var gate := _vput(lib, holder, inv, "Ворітця", gate_xf)
+		var gate: Node3D = null
+		if not (k == 1 and side == 0.0):
+			gate = _vput(lib, holder, inv, "Ворітця", gate_xf)
 		var gleaf: MeshInstance3D = null
 		if gate:
 			var leaf := gate.find_child("Ворітця_стулка*", true, false) as MeshInstance3D
