@@ -8,6 +8,7 @@ signal land_pressed
 
 var home_text := "В ангар"
 var land_text := "Сісти"
+var show_up := true                    # кнопка «вгору»/«бігти» (для Ніки прибрана — швидкість задає джойстик)
 var show_down := true                  # кнопка «вниз» (для Ніки не треба)
 var up_big := "▲"
 var up_small := "вгору"
@@ -83,7 +84,7 @@ func _input(e: InputEvent) -> void:
 				_joy_touch = idx
 				_set_joy(p)
 				used = true
-			elif _up_rect().grow(12).has_point(p):
+			elif show_up and _up_rect().grow(12).has_point(p):
 				_up_touch = idx
 				used = true
 			elif show_down and _down_rect().grow(12).has_point(p):
@@ -145,7 +146,8 @@ func _draw() -> void:
 	var k := c + Vector2(joy.x, -joy.y) * JOY_R
 	draw_circle(k, KNOB_R, Color(0.95, 0.35, 0.3, 0.92))
 	draw_arc(k, KNOB_R, 0, TAU, 32, Color(1, 1, 1, 0.9), 3.0, true)
-	_button(_up_rect(), up_big, up_small, _up_touch >= 0, Color(0.3, 0.65, 0.85))
+	if show_up:
+		_button(_up_rect(), up_big, up_small, _up_touch >= 0, Color(0.3, 0.65, 0.85))
 	if show_down:
 		_button(_down_rect(), "▼", "вниз", _down_touch >= 0, Color(0.3, 0.65, 0.85))
 	_button(_home_rect(), home_text, "", false, Color(0.55, 0.45, 0.85))

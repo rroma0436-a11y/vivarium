@@ -2038,6 +2038,7 @@ func start_girl_control(quiet := false) -> void:
 	hud.flight.home_text = "Меню"
 	hud.flight.land_text = ""
 	hud.flight.show_down = false
+	hud.flight.show_up = false
 	hud.flight.up_small = "бігти"
 	hud.flight.up_big = "»"
 	hud.show_overview_button(false)
@@ -2185,6 +2186,7 @@ func stop_girl_control(quiet := false) -> void:
 	hud.flight.home_text = "В ангар"
 	hud.flight.land_text = "Сісти"
 	hud.flight.show_down = true
+	hud.flight.show_up = true
 	hud.flight.up_small = "вгору"
 	hud.flight.up_big = "▲"
 	if quiet:
@@ -2202,7 +2204,7 @@ func _girl_cam(delta: float) -> void:
 		_girl_follow(delta, null, false)          # переступає поріг дідової хати сама
 		return
 	var j: Vector2 = hud.flight.joy
-	var run: bool = hud.flight.climb > 0.0
+	var run: bool = j.length() > 0.9                      # джойстик до краю — бігти
 	var yr := deg_to_rad(rig.yaw)
 	var fwd := -Vector3(sin(yr), 0, cos(yr))
 	var right := Vector3(cos(yr), 0, -sin(yr))
@@ -3843,13 +3845,12 @@ func _volga_board() -> void:
 func _volga_drive(delta: float) -> void:
 	var m := _mount
 	var j: Vector2 = hud.flight.joy
-	var fast: bool = hud.flight.climb > 0.0
 	if _volga_leaving:
 		j = Vector2.ZERO
 	var thr := j.y
 	if absf(thr) < 0.15 and absf(j.x) > 0.3:
 		thr = 0.3                                  # лише кермо — тихо їде вперед і повертає
-	var vmax := 16.0 if fast else 9.0
+	var vmax := 16.0                               # швидкість — наскільки відхилено джойстик
 	var want := 0.0
 	if thr > 0.12:
 		want = vmax * clampf(thr, 0.0, 1.0)
@@ -4096,14 +4097,14 @@ func _do_mount() -> void:
 	_gait = "walk" if _mount_kind == "horse" else ""
 	if _mount_kind == "car":
 		hud.flight.land_text = "Додому"
-		hud.toast("Джойстик: вгору — газ, вниз — гальмо, вбік — кермо. «»» — прискорення. Проїдь лінію старту — і піде час кола!", 5.0)
+		hud.toast("Джойстик: вгору — газ, вниз — гальмо, вбік — кермо. Проїдь лінію старту — і піде час кола!", 5.0)
 		return
 	if _mount_kind == "volga":
 		hud.flight.land_text = "Вийти"
-		hud.toast("Джойстик: вгору — газ, вниз — назад, вбік — кермо. «»» — швидше. «Вийти» — вилізти з Волги", 5.0)
+		hud.toast("Джойстик: вгору — газ, вниз — назад, вбік — кермо. «Вийти» — вилізти з Волги", 5.0)
 		return
 	hud.flight.land_text = "Злізти"
-	hud.toast("Джойстик — їхати, «»» — швидше, «Меню» — керування саме цим транспортом, «Злізти» — на землю", 4.0)
+	hud.toast("Джойстик — їхати, «Меню» — керування саме цим транспортом, «Злізти» — на землю", 4.0)
 
 
 func dismount() -> void:
@@ -4254,9 +4255,9 @@ func race_exit() -> void:
 
 
 func _car_drive(delta: float) -> void:
-	## Їзда автодромом: джойстик — газ/гальмо (вгору/вниз) і кермо (вбік), «»» — прискорення.
+	## Їзда автодромом: джойстик — газ/гальмо (вгору/вниз) і кермо (вбік); до краю — швидше.
 	var j: Vector2 = hud.flight.joy
-	var fast: bool = hud.flight.climb > 0.0
+	var fast: bool = j.length() > 0.9
 	var v: float = race.drive(_mount, j, fast, delta)
 	_mount_v = v
 	if rig.cam:
@@ -4405,7 +4406,7 @@ func _mount_drive(delta: float) -> void:
 		_volga_drive(delta)
 		return
 	var j: Vector2 = hud.flight.joy
-	var fast: bool = hud.flight.climb > 0.0
+	var fast: bool = j.length() > 0.9
 	var yr := deg_to_rad(rig.yaw)
 	var fwd := -Vector3(sin(yr), 0, cos(yr))
 	var right := Vector3(cos(yr), 0, -sin(yr))
