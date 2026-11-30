@@ -1018,7 +1018,7 @@ func _on_action(name: String) -> void:
 			start_beep_control()
 		"girl_ctl":
 			start_girl_control()
-		"nk_forest", "nk_home", "nk_bazaar", "nk_grandpa", "nk_granny", "nk_bike", "nk_horse", "nk_combine", "nk_tractor", "nk_jump", "nk_beep":
+		"nk_forest", "nk_home", "nk_bazaar", "nk_grandpa", "nk_granny", "nk_bike", "nk_horse", "nk_combine", "nk_tractor", "nk_jump", "nk_beep", "nk_race":
 			_nika_do(name)
 		"home":
 			beep.say("Летимо додому!", 2.0)
@@ -2131,6 +2131,8 @@ func _nika_do(what: String) -> void:
 				start_mount("combine", combine)
 		"nk_tractor":
 			start_mount("tractor", tractor)
+		"nk_race":
+			race_enter()
 		"nk_jump":
 			_girl_goal = Vector3.INF
 			_goal_route = []
@@ -3734,6 +3736,14 @@ var _mount_kind := ""
 var _mount_state := ""                          # come / mount / ride / dismount
 var _mount_v := 0.0
 var _mount_body: CharacterBody3D
+var race: Node3D = null                 # автодром (race_track.gd) — будується при першій поїздці
+var race_car: Node3D = null             # гоночне авто (race_car.gd)
+var _race_on := false
+var _race_busy := false
+var _race_back := Vector3.ZERO          # де була Ніка до поїздки
+var _race_back_yaw := 0.0
+var _fov0 := 50.0
+var _far0 := 700.0
 var _h_route: Array = []
 var _g_route: Array = []
 
@@ -3910,6 +3920,9 @@ func _do_mount() -> void:
 		if _mount_kind == "tractor":
 			_mount.nika_begin()
 		await girl.mount_cab(_mount, _mount_kind)
+	elif _mount_kind == "car":
+		_mount.nika_begin()
+		await girl.mount_car(_mount)
 	else:
 		await girl.mount_bike(_mount)
 	if _mount_state != "mount":
@@ -3918,12 +3931,19 @@ func _do_mount() -> void:
 	_mount_v = 0.0
 	_cab_steer = 0.0
 	_gait = "walk" if _mount_kind == "horse" else ""
+	if _mount_kind == "car":
+		hud.flight.land_text = "Додому"
+		hud.toast("Джойстик: вгору — газ, вниз — гальмо, вбік — кермо. «»» — прискорення. Проїдь лінію старту — і піде час кола!", 5.0)
+		return
 	hud.flight.land_text = "Злізти"
 	hud.toast("Джойстик — їхати, «»» — швидше, «Меню» — керування саме цим транспортом, «Злізти» — на землю", 4.0)
 
 
 func dismount() -> void:
 	if _mount_state != "ride":
+		return
+	if _mount_kind == "car":
+		race_exit()
 		return
 	_auto_ride = []
 	_mount_state = "dismount"
@@ -3947,6 +3967,119 @@ func dismount() -> void:
 	girl.solid_skip = []
 
 
+# ------------------------------------------------------------------ автодром: гоночне авто Ніки
+const RACE_FAR := 1800.0
+
+func _ensure_race() -> void:
+	if race != null:
+		return
+	race = preload("res://scripts/race_track.gd").new()
+	race.name = "RaceTrack"
+	add_child(race)
+	race.position = race.CENTER
+	race.hud_ref = hud
+	race.build()
+	race_car = preload("res://scripts/race_car.gd").new()
+	race_car.name = "RaceCar"
+	race.add_child(race_car)
+	if not race_car.setup():
+		race_car.queue_free()
+		race_car = null
+		return
+	race.hit.connect(func(v: float):
+		if girl and _race_on:
+			girl.say(["Ой!", "Бум! Обережно!", "Ай, відбійник!"][randi() % 3], 1.4))
+
+
+func race_enter() -> void:
+	## Ніка їде на автодром: екран темніє — вона вже в гоночному авто на піт-майданчику біля старту.
+	if _race_on or _race_busy or girl == null or _mount_state != "" or _acting != "" or girl.mounting:
+		return
+	_race_busy = true
+	_ensure_race()
+	if race_car == null:
+		_race_busy = false
+		hud.toast("Гоночне авто ще не завантажилось…", 2.5)
+		return
+	girl.say("На автодром! Ура-а!", 1.6)
+	await race.fade_out()
+	if girl.held != null:
+		girl.put_item()
+	_race_back = girl.global_position
+	_race_back_yaw = girl.rotation.y
+	_girl_goal = Vector3.INF
+	_goal_route = []
+	_furn = null
+	_meet = null
+	_girl_stuck = 0.0
+	_g_route = []
+	_h_route = []
+	_auto_ride = []
+	race.place_at_pit(race_car)
+	race_car.nika_end()
+	_race_on = true
+	girl.mount_off_now(race_car.to_global(race.climb_point()))
+	girl.rotation.y = race_car.rotation.y - PI / 2.0
+	_mount = race_car
+	_mount_kind = "car"
+	girl.solid_skip = [race_car]
+	_mount_v = 0.0
+	if rig.cam:
+		_far0 = rig.cam.far
+		_fov0 = rig.cam.fov
+		rig.cam.far = RACE_FAR
+	rig.target = race_car.global_position + Vector3(0, 0.9, 0)
+	rig.yaw = rad_to_deg(race_car.rotation.y) + 180.0
+	race.show_hud(true)
+	_mount_state = "mount"
+	race.fade_in()
+	await _do_mount()
+	_race_busy = false
+
+
+func race_exit() -> void:
+	## Додому: Ніка (і камера) повертаються туди, звідки поїхала; авто лишається на піт-майданчику.
+	if not _race_on or _race_busy:
+		return
+	_race_busy = true
+	if race:
+		await race.fade_out()
+	_mount_state = ""
+	var m := _mount
+	_mount = null
+	_mount_kind = ""
+	hud.flight.land_text = ""
+	if girl:
+		girl.mount_off_now(_race_back)
+		girl.rotation.y = _race_back_yaw
+		girl.solid_skip = []
+		girl.say("Було здорово! А тепер додому.", 2.0)
+	if m and is_instance_valid(m):
+		m.nika_end()
+		race.place_at_pit(m)
+	if rig.cam:
+		rig.cam.far = _far0
+		rig.cam.fov = _fov0
+	rig.target = _race_back + Vector3(0, 1.0, 0)
+	race.show_hud(false)
+	_race_on = false
+	_mount_v = 0.0
+	race.fade_in()
+	_race_busy = false
+
+
+func _car_drive(delta: float) -> void:
+	## Їзда автодромом: джойстик — газ/гальмо (вгору/вниз) і кермо (вбік), «»» — прискорення.
+	var j: Vector2 = hud.flight.joy
+	var fast: bool = hud.flight.climb > 0.0
+	var v: float = race.drive(_mount, j, fast, delta)
+	_mount_v = v
+	if rig.cam:
+		rig.cam.fov = lerpf(rig.cam.fov, _fov0 + 22.0 * clampf(absf(v) / 40.0, 0.0, 1.0), 1.0 - exp(-delta * 3.0))
+	girl.ride_step(delta, v)
+	_mount_follow(delta, absf(v) > 1.5, 3.2)
+
+
 func _mount_cancel() -> void:
 	if _mount_kind == "horse" and _mount and _mount_state == "come":
 		if _mount.get_meta("left_by_nika", false):
@@ -3964,6 +4097,9 @@ func _mount_cancel() -> void:
 
 func _mount_force_off() -> void:
 	if _mount_state == "":
+		return
+	if _mount_kind == "car":
+		race_exit()
 		return
 	if _mount_state == "come":
 		_mount_cancel()
@@ -4011,6 +4147,8 @@ func _leave_mount(m: Node3D, kind: String) -> void:
 			m.ride_anim(0.0, 0.0, 0.016)
 			m.solid(true)
 		"tractor":
+			m.nika_end()
+		"car":
 			m.nika_end()
 
 
@@ -4068,6 +4206,9 @@ func _mount_drive(delta: float) -> void:
 	var m := _mount
 	if m == null or not is_instance_valid(m):
 		_mount_state = ""
+		return
+	if _mount_kind == "car":
+		_car_drive(delta)
 		return
 	var j: Vector2 = hud.flight.joy
 	var fast: bool = hud.flight.climb > 0.0
@@ -4193,7 +4334,7 @@ var _gait := ""                         # кінь: walk / trot / gallop; вел
 var _horse_turn_v := 0.0                 # кінь верхи: кутова швидкість повороту (рад/с)
 
 
-func _mount_follow(delta: float, turning: bool) -> void:
+func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 	var bz = world.outer.bazaar
 	if bz:
 		bz.set_inside(null)
@@ -4205,8 +4346,8 @@ func _mount_follow(delta: float, turning: bool) -> void:
 		rig.inside_box = AABB()
 	var m := _mount
 	var base: Vector3 = m.global_position if m and is_instance_valid(m) else girl.global_position
-	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7}.get(_mount_kind, 1.0)
-	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5}.get(_mount_kind, 4.2)
+	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9}.get(_mount_kind, 1.0)
+	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2}.get(_mount_kind, 4.2)
 	rig.focus = base + Vector3(0, fy, 0)
 	rig.target = rig.target.lerp(rig.focus, 1.0 - exp(-delta * 8.0))
 	var k := 1.0 - exp(-delta * 2.0)
@@ -4214,7 +4355,7 @@ func _mount_follow(delta: float, turning: bool) -> void:
 	rig.pitch = lerpf(rig.pitch, -16.0, k)
 	if turning and m:
 		var w := rad_to_deg(m.rotation.y) + 180.0
-		rig.yaw += wrapf(w - rig.yaw, -180.0, 180.0) * (1.0 - exp(-delta * 1.3))
+		rig.yaw += wrapf(w - rig.yaw, -180.0, 180.0) * (1.0 - exp(-delta * yaw_k))
 	rig.yaw = wrapf(rig.yaw, rig.yaw_center - 180.0, rig.yaw_center + 180.0)
 
 
@@ -5017,6 +5158,11 @@ func _show_vehicle_menu() -> void:
 				["vm_fast", "Їхати швидко", Color(0.8, 0.45, 0.25)],
 				["vm_forest", "У грибний ліс", Color(0.35, 0.55, 0.3)],
 				["vm_off", "Злізти", Color(0.45, 0.45, 0.6)]], Color(0.3, 0.6, 0.85))
+		"car":
+			hud.show_choice("Гоночне авто", [
+				["vm_horn", "Посигналити", Color(0.8, 0.28, 0.2)],
+				["vm_reset", "Повернутися на старт", Color(0.35, 0.55, 0.8)],
+				["vm_off", "Додому (в село)", Color(0.45, 0.45, 0.6)]], Color(0.85, 0.2, 0.18))
 		"combine":
 			hud.show_choice("Комбайн", [
 				["vm_reel", "Мотовило: " + ("зупинити" if combine and combine.reel_on else "запустити"), Color(0.8, 0.5, 0.2)],
@@ -5054,6 +5200,13 @@ func _vehicle_do(name: String) -> void:
 			if _mount:
 				_auto_ride = _forest_ride_route(_mount.global_position)
 				girl.say("Їду в ліс по гриби та ягоди!", 2.0)
+		"vm_reset":
+			if _mount_kind == "car" and race:
+				race.place_at_pit(_mount)
+				_mount_v = 0.0
+				rig.target = _mount.global_position + Vector3(0, 0.9, 0)
+				rig.yaw = rad_to_deg(_mount.rotation.y) + 180.0
+				hud.toast("Знову на старті!", 2.0)
 		"vm_off":
 			dismount()
 

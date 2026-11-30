@@ -1769,6 +1769,57 @@ func mount_cab(v: Node3D, kind: String) -> void:
 	say(["Заводжу мотор!", "Поїхали!", "Я — комбайнерка!" if kind == "combine" else "Тр-р-р, поїхали!"][randi() % 3], 2.0)
 
 
+func mount_car(v: Node3D) -> void:
+	## Сідає в гоночне авто збоку: стає біля кокпіту, береться руками за борт, підтягується, переступає
+	## ногами всередину, повертається обличчям уперед, сідає й бере кермо. (Ніка стоїть ліворуч від авто, +X.)
+	_ride_prep(v, "car")
+	var G := v.to_local(global_position)
+	var hs := _hips_up()
+	var ank := ANK
+	var S: Vector3 = v.SEAT_HIPS
+	var fl: Vector3 = (v.FEET as Array)[0]
+	var fr: Vector3 = (v.FEET as Array)[1]
+	var yi := -PI / 2.0
+	var hands := {"LeftHand": ["wheel_l", 1.0], "RightHand": ["wheel_r", 1.0]}
+	var rim_f := Vector3(0.3, 0.6, -0.1)
+	var rim_b := Vector3(0.3, 0.6, -0.38)
+	var keys := [
+		{"t": 0.0, "hips": Vector3(G.x, hs, G.z), "yaw": yi, "anim": "walk", "anim_speed": 0.9,
+			"ik": {"LeftFoot": [Vector3(G.x, ank, G.z + 0.07), 0.0], "RightFoot": [Vector3(G.x, ank, G.z - 0.07), 0.0]}},
+		# підійшла впритул до борту й стала обличчям до авто
+		{"t": 0.4, "hips": Vector3(0.62, hs, -0.24), "yaw": yi, "lean": 0.0, "anim": "idle",
+			"ik": {"LeftFoot": [Vector3(0.62, ank, -0.17), 1.0], "RightFoot": [Vector3(0.62, ank, -0.31), 1.0]}},
+		# хапається руками за борт
+		{"t": 0.95, "hips": Vector3(0.56, hs + 0.02, -0.24), "yaw": yi, "lean": 0.25,
+			"ik": {"LeftFoot": [Vector3(0.62, ank, -0.17), 1.0], "RightFoot": [Vector3(0.62, ank, -0.31), 1.0],
+				"LeftHand": [rim_f, 1.0], "RightHand": [rim_b, 1.0]}},
+		# підтягується, ліву ногу закидає за борт
+		{"t": 1.55, "hips": Vector3(0.42, 0.74, -0.24), "yaw": yi, "lean": 0.4,
+			"ik": {"LeftFoot": [Vector3(0.2, 0.62, -0.06), 1.0], "RightFoot": [Vector3(0.58, ank + 0.04, -0.31), 1.0],
+				"LeftHand": [rim_f, 1.0], "RightHand": [rim_b, 1.0]}},
+		# сідає на борт, права нога — слідом
+		{"t": 2.15, "hips": Vector3(0.18, 0.66, -0.24), "yaw": yi * 0.5, "lean": 0.3,
+			"ik": {"LeftFoot": [fl + Vector3(0.0, 0.02, 0.0), 1.0], "RightFoot": [Vector3(0.32, 0.64, -0.3), 1.0],
+				"LeftHand": [rim_f, 0.8], "RightHand": ["wheel_r", 0.6]}},
+		# ковзає в кокпіт, повертається вперед
+		{"t": 2.7, "hips": Vector3(0.0, 0.52, S.z), "yaw": 0.0, "lean": 0.15,
+			"ik": {"LeftFoot": [fl, 1.0], "RightFoot": [fr, 1.0]}.merged(hands)},
+		{"t": 3.2, "hips": S, "yaw": 0.0, "lean": 0.12,
+			"ik": {"LeftFoot": [fl, 1.0], "RightFoot": [fr, 1.0]}.merged(hands)},
+	]
+	# посередині руху тіло переходить у позу «сидить»
+	var sit_later := func():
+		await get_tree().create_timer(1.9).timeout
+		if mounting and mount == v and pose and not _keys_abort:
+			create_tween().tween_property(pose, "sit", 1.0, 0.6)
+	sit_later.call()
+	await _play_keys(v, keys)
+	if _keys_abort:
+		return
+	mounting = false
+	say(["Пристебнулась! Поїхали!", "Тр-р-р, гонки!", "Тримайтесь, їду!"][randi() % 3], 2.0)
+
+
 func dismount_cab() -> void:
 	var v := mount
 	mounting = true
@@ -2033,6 +2084,15 @@ func ride_step(delta: float, v: float) -> void:
 			pose.ik = {"LeftHand": [mount.grip_global(true), 1.0], "RightHand": [mount.grip_global(false), 1.0],
 				"LeftFoot": [mount.to_global(f[0]), 1.0], "RightFoot": [mount.to_global(f[1]), 1.0]}
 		place_hips(mount.to_global(cab["seat"]))
+	elif mount_kind == "car":
+		if pose:
+			pose.life = 0.0
+			pose.lean = 0.12
+			pose.sit = minf(1.0, pose.sit + delta * 2.5)
+			var cf: Array = mount.FEET
+			pose.ik = {"LeftHand": [mount.grip_global(true), 1.0], "RightHand": [mount.grip_global(false), 1.0],
+				"LeftFoot": [mount.to_global(cf[0]), 1.0], "RightFoot": [mount.to_global(cf[1]), 1.0]}
+		place_hips(mount.to_global(mount.SEAT_HIPS))
 	elif mount_kind == "bike":
 		if pose:
 			pose.life = 0.0
