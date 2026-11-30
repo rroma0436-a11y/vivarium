@@ -1843,6 +1843,103 @@ func _excav_go(v: Node3D, G: Vector3, up: bool) -> void:
 	await _play_keys(v, keys)
 
 
+func _heli_waypoints(v: Node3D) -> Array:
+	## Гелікоптер: Ніка стає ліворуч перед дверима пілота, відчиняє їх, ставить ногу на полоз, переступає поріг і сідає в крісло.
+	## Усі точки — у системі гелікоптера (ліворуч +X), «d» — тривалість кроку; «door» — тягне двері.
+	var hs := _hips_up()
+	var ank := ANK
+	var yi := -PI / 2.0                              # обличчям до гелікоптера (вона стоїть ліворуч)
+	var sk: float = v.hb(0, 0, -0.78).y              # верх полоза
+	var sill: float = v.hb(0, 0, -0.49).y            # поріг дверей
+	var fl_y: float = v.hb(0, 0, -0.75).y            # підлога кабіни
+	var xs: float = v.hb(-1.02, 0, 0).x              # полоз (x)
+	var xd: float = v.hb(-1.1, 0, 0).x               # двері (x)
+	var zd := 0.55
+	var S: Vector3 = v.seat_local()
+	var pl: Vector3 = v.foot_local(0)
+	var pr: Vector3 = v.foot_local(1)
+	var hl: Vector3 = v.hand_local(true)
+	var hr: Vector3 = v.hand_local(false)
+	var frame_l := Vector3(xd, sill + 0.3, zd + 0.3)
+	var frame_r := Vector3(xd, sill + 0.3, zd - 0.25)
+	return [
+		{"d": 0.5, "hips": Vector3(1.75, hs, zd), "yaw": yi, "lean": 0.0,
+			"ik": {"LeftFoot": [Vector3(1.75, ank, zd + 0.08), 1.0], "RightFoot": [Vector3(1.75, ank, zd - 0.08), 1.0]}},
+		{"d": 0.7, "hips": Vector3(1.5, hs + 0.02, zd), "yaw": yi, "lean": 0.25, "door": true,
+			"ik": {"LeftFoot": [Vector3(1.5, ank, zd + 0.08), 1.0], "RightFoot": [Vector3(1.5, ank, zd - 0.08), 1.0],
+				"LeftHand": [frame_l, 1.0], "RightHand": [frame_r, 1.0]}},
+		{"d": 0.8, "hips": Vector3(1.2, sk + hs - 0.12, zd), "yaw": yi, "lean": 0.3,
+			"ik": {"LeftFoot": [Vector3(1.4, ank, zd + 0.08), 1.0], "RightFoot": [Vector3(xs + 0.08, sk + ank, zd - 0.05), 1.0],
+				"LeftHand": [frame_l, 1.0], "RightHand": [frame_r, 1.0]}},
+		{"d": 0.8, "hips": Vector3(xd + 0.12, sill + hs - 0.05, zd), "yaw": yi, "lean": 0.25,
+			"ik": {"LeftFoot": [Vector3(xd + 0.08, sill + ank, zd + 0.1), 1.0], "RightFoot": [Vector3(xs + 0.08, sk + ank, zd - 0.05), 1.0],
+				"LeftHand": [frame_l, 1.0], "RightHand": [frame_r, 1.0]}},
+		{"d": 0.8, "hips": Vector3(S.x + 0.28, maxf(fl_y + hs, S.y - 0.05), (zd + S.z) * 0.5), "yaw": yi * 0.45, "lean": 0.2,
+			"ik": {"LeftFoot": [Vector3(S.x + 0.3, fl_y + ank, zd + 0.1), 1.0], "RightFoot": [Vector3(xd + 0.05, sill + ank, zd - 0.05), 1.0],
+				"LeftHand": [frame_l, 0.8], "RightHand": [hr, 0.6]}},
+		{"d": 0.7, "hips": S, "yaw": 0.0, "lean": 0.1, "door": false,
+			"ik": {"LeftFoot": [pl, 1.0], "RightFoot": [pr, 1.0], "LeftHand": [hl, 1.0], "RightHand": [hr, 1.0]}},
+	]
+
+
+func _heli_keys(v: Node3D, G: Vector3, up: bool) -> Array:
+	var W: Array = _heli_waypoints(v)
+	var seq: Array = W.duplicate()
+	if not up:
+		seq.reverse()
+	var keys: Array = []
+	var t := 0.0
+	if up:
+		keys.append({"t": 0.0, "hips": Vector3(G.x, _hips_up(), G.z), "yaw": -PI / 2.0, "anim": "walk", "anim_speed": 0.9,
+			"ik": {"LeftFoot": [Vector3(G.x, ANK, G.z - 0.08), 0.0], "RightFoot": [Vector3(G.x, ANK, G.z + 0.08), 0.0]}})
+	for i in seq.size():
+		var k: Dictionary = (seq[i] as Dictionary).duplicate()
+		if i > 0 or up:
+			t += float(k["d"])
+		k["t"] = t
+		if k.has("door") and not up:
+			k["door"] = not bool(k["door"])
+		if up and i == 0:
+			k["anim"] = "idle"
+		keys.append(k)
+	if not up:
+		(keys[keys.size() - 1] as Dictionary)["anim"] = "idle"
+		(keys[0] as Dictionary)["door"] = true       # перш ніж виходити — відчиняє двері
+	return keys
+
+
+func mount_heli(v: Node3D) -> void:
+	_ride_prep(v, "heli")
+	var G: Vector3 = v.to_local(global_position)
+	var keys := _heli_keys(v, G, true)
+	var total: float = keys[keys.size() - 1]["t"]
+	var sit_later := func():
+		await get_tree().create_timer(maxf(total - 1.6, 0.1)).timeout
+		if mounting and mount == v and pose and not _keys_abort:
+			create_tween().tween_property(pose, "sit", 1.0, 0.6)
+	sit_later.call()
+	await _play_keys(v, keys)
+	if _keys_abort:
+		v.open_door(false)
+		return
+	mounting = false
+	say(["Пристебнулась! Злітаємо!", "Лопаті крутяться — поїхали!", "Я — пілотка!"][randi() % 3], 2.0)
+
+
+func dismount_heli() -> void:
+	var v := mount
+	mounting = true
+	if pose:
+		create_tween().tween_property(pose, "sit", 0.0, 0.4)
+	var keys := _heli_keys(v, Vector3.ZERO, false)
+	await _play_keys(v, keys)
+	v.open_door(false)
+	if _keys_abort:
+		return
+	play("idle")
+	_mount_done()
+
+
 func mount_car(v: Node3D) -> void:
 	## Сідає в гоночне авто збоку: стає біля кокпіту, береться руками за борт, підтягується, переступає
 	## ногами всередину, повертається обличчям уперед, сідає й бере кермо. (Ніка стоїть ліворуч від авто, +X.)
@@ -2157,6 +2254,15 @@ func ride_step(delta: float, v: float) -> void:
 	_physics_step(delta)
 	_ride_t += delta
 	rotation.y = mount.global_rotation.y
+	if mount_kind == "heli":
+		if pose:
+			pose.life = 0.0
+			pose.lean = 0.1
+			pose.sit = minf(1.0, pose.sit + delta * 2.5)
+			pose.ik = {"LeftHand": [mount.hand_global(true), 1.0], "RightHand": [mount.hand_global(false), 1.0],
+				"LeftFoot": [mount.foot_global(0), 1.0], "RightFoot": [mount.foot_global(1), 1.0]}
+		place_hips(mount.seat_global())
+		return
 	if mount_kind == "excavator":
 		rotation.y = mount.cab_yaw()                 # сидить у кабіні — повертається разом із нею
 		if pose:

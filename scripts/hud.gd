@@ -27,6 +27,7 @@ var buttons := {}
 var bottom_bar: Control
 var flight                            # керування польотом на драконі
 var excav                             # керування екскаватором (excav_pad.gd)
+var heli                              # прилади й кнопка «Вид» гелікоптера (heli_pad.gd)
 
 
 func _ready() -> void:
@@ -47,6 +48,8 @@ func _ready() -> void:
 	add_child(flight)
 	excav = preload("res://scripts/excav_pad.gd").new()
 	add_child(excav)
+	heli = preload("res://scripts/heli_pad.gd").new()
+	add_child(heli)
 	Game.changed.connect(refresh)
 	refresh()
 	# виріз камери й заокруглені кути телефону не мають закривати кнопки й написи
@@ -359,7 +362,7 @@ func _build_beep_menu() -> void:
 	gv_menu = _make_menu("Гвинтику, що робитимеш з технікою?", GV_ITEMS, Color(0.4, 0.5, 0.6), _worker_items)
 	sanya_menu = _make_menu("Саню, що робитимеш на тракторі?", SANYA_ITEMS, Color(0.8, 0.28, 0.2), _worker_items)
 	vasyl_menu = _make_menu("Василю, що робитимеш на комбайні?", VASYL_ITEMS, Color(0.85, 0.6, 0.15), _worker_items)
-	girl_menu = _make_menu("Ніка", GIRL_ITEMS, Color(0.85, 0.3, 0.4), _girl_items, 2)
+	girl_menu = _make_menu("Ніка", GIRL_ITEMS, Color(0.85, 0.3, 0.4), _girl_items, 3)
 	tractor_menu = _make_menu("Трактор Червоненький", TRACTOR_ITEMS, Color(0.8, 0.28, 0.2), _tr_items)
 	hitch_menu = _make_menu("Причепи трактора", HITCH_ITEMS, Color(0.3, 0.45, 0.7), _th_items)
 	granny_menu = _make_menu("Бабусю Галю, що робитимемо?", GRANNY_ITEMS, Color(0.82, 0.25, 0.25), _granny_items)
@@ -525,6 +528,7 @@ const GIRL_ITEMS := [
 	["nk_horse", "Покликати коня", Color(0.55, 0.38, 0.22)],
 	["nk_race", "На автодром!", Color(0.85, 0.2, 0.18)],
 	["nk_excavator", "Поїхати на екскаваторі", Color(0.9, 0.62, 0.15)],
+	["nk_heli", "Полетіти на гелікоптері", Color(0.35, 0.65, 0.9)],
 	["nk_jump", "Пострибати", Color(0.85, 0.3, 0.4)],
 	["nk_beep", "Покликати Beep", Color(0.3, 0.72, 0.7)],
 ]
@@ -660,6 +664,8 @@ func toast(text: String, secs := 2.5) -> void:
 func _process(delta: float) -> void:
 	if excav:
 		excav.set_suspended(dialog_open())
+	if heli:
+		heli.set_suspended(dialog_open())
 	if flight:
 		flight.set_suspended(dialog_open())          # діалог/меню зверху: джойстик, «бігти» й «Меню» не перекривають кнопки
 	if _sky_btn and _sky_btn.visible and Time.get_ticks_msec() / 1000.0 - _sky_seen > 0.3:
@@ -1169,6 +1175,20 @@ func show_excav(on: bool) -> void:
 	flight.center_btns = on
 	if on:
 		move_child(excav, get_child_count() - 1)
+		move_child(flight, get_child_count() - 1)
+
+
+func show_heli(on: bool) -> void:
+	## Гелікоптер: праворуч «▲▼» (висота), «Злізти» й «Меню» — звичайні кнопки польоту; знизу — маленькі прилади й «Вид».
+	heli.reset()
+	heli.visible = on
+	flight.show_up = on
+	flight.show_down = on
+	flight.up_big = "▲"
+	flight.up_small = "вгору"
+	flight.reset()
+	if on:
+		move_child(heli, get_child_count() - 1)
 		move_child(flight, get_child_count() - 1)
 
 

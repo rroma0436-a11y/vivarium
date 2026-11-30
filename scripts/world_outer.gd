@@ -38,6 +38,7 @@ const RUNWAY_B := HANGAR - AIR_X * 79.0                            # кінец�
 const AIR_ROAD := [Vector2(0, 95), Vector2(-200, 95), Vector2(-207, 80), Vector2(-207, 61), Vector2(-214, 61)]   # піщана дорога від головної дороги до ангара
 const AIR_ROAD_W := 3.0
 const DRAGON_HOME := HANGAR
+const HELI_PAD := HANGAR + AIR_X * -30.0 + AIR_Z * -11.0         # майданчик гелікоптера: біля злітної смуги, східніше неї, за пісочною дорогою до ангара
 
 var world
 var _water_mats: Array = []

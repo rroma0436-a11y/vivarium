@@ -115,6 +115,7 @@ func _ready() -> void:
 		elif plane and riding:
 			plane.go_home())
 	hud.excav.view_pressed.connect(func(): _excav_set_fpv(not _excav_fpv))
+	hud.heli.view_pressed.connect(func(): _heli_set_fpv(not _heli_fpv))
 	hud.excav.dig_pressed.connect(func():
 		if excavator and _mount_kind == "excavator" and _mount_state == "ride":
 			excavator.toggle_auto()
@@ -734,6 +735,11 @@ func _tap_object(kind: String) -> void:
 				start_mount("combine", combine)
 			else:
 				hud.toast("Комбайн. Керуй Нікою — і вона залізе в кабіну й поїде!", 3.0)
+		"heli":
+			if _ctl_girl and heli:
+				start_mount("heli", heli)
+			else:
+				hud.toast("Гелікоптер на майданчику біля ангара. Керуй Нікою — і вона сяде за штурвал та полетить!", 3.0)
 		"excavator":
 			if _ctl_girl and excavator:
 				start_mount("excavator", excavator)
@@ -1032,7 +1038,7 @@ func _on_action(name: String) -> void:
 			start_beep_control()
 		"girl_ctl":
 			start_girl_control()
-		"nk_forest", "nk_home", "nk_bazaar", "nk_grandpa", "nk_granny", "nk_bike", "nk_horse", "nk_combine", "nk_tractor", "nk_excavator", "nk_jump", "nk_beep", "nk_race":
+		"nk_forest", "nk_home", "nk_bazaar", "nk_grandpa", "nk_granny", "nk_bike", "nk_horse", "nk_combine", "nk_tractor", "nk_excavator", "nk_heli", "nk_jump", "nk_beep", "nk_race":
 			_nika_do(name)
 		"home":
 			beep.say("Летимо додому!", 2.0)
@@ -1283,6 +1289,8 @@ func _spawn_shopkeepers() -> void:
 func _map_markers() -> Array:
 	## Для великої мапи: хто де.
 	var m: Array = []
+	if heli:
+		m.append(["Гелікоптер", heli.global_position, Color(0.4, 0.7, 0.95)])
 	if plane:
 		m.append(["Літак" + (" (летить)" if plane.flying() else (" (в ангарі)" if plane.in_hangar else "")), plane.global_position, Color(0.95, 0.75, 0.1)])
 	if girl and girl.visible:
@@ -2148,6 +2156,11 @@ func _nika_do(what: String) -> void:
 			start_mount("tractor", tractor)
 		"nk_excavator":
 			start_mount("excavator", excavator)
+		"nk_heli":
+			if heli:
+				start_mount("heli", heli)
+			else:
+				hud.toast("Немає моделі гелікоптера (helicopter.glb)", 3.0)
 		"nk_race":
 			race_choose()
 		"nk_jump":
@@ -3405,7 +3418,7 @@ func _run_demo() -> void:
 			start_girl_control()
 		elif s.begins_with("mount:"):
 			var k := s.substr(6)
-			start_mount(k, {"combine": combine, "tractor": tractor, "excavator": excavator, "bike": bike, "horse": _near_saddle_horse()}.get(k))
+			start_mount(k, {"combine": combine, "tractor": tractor, "excavator": excavator, "heli": heli, "bike": bike, "horse": _near_saddle_horse()}.get(k))
 		elif s == "dismount":
 			dismount()
 		elif s.begins_with("meet:"):
@@ -3432,6 +3445,17 @@ func _run_demo() -> void:
 			hud.flight.joy = Vector2(float(c[0]), float(c[1]))
 			await get_tree().create_timer(float(c[2])).timeout
 			hud.flight.joy = Vector2.ZERO
+		elif s.begins_with("climb:"):
+			# climb:значення;секунд — ніби тримаємо «▲» (1) чи «▼» (−1)
+			var c := s.substr(6).split(";")
+			hud.flight.climb = float(c[0])
+			await get_tree().create_timer(float(c[1])).timeout
+			hud.flight.climb = 0.0
+		elif s == "heli_info":
+			if heli:
+				print("HELI pos=", heli.global_position.snapped(Vector3.ONE * 0.01), " alt=", snappedf(heli.altitude(), 0.01), " spd=", snappedf(heli.speed, 0.01), " rotor=", snappedf(heli.rotor_k, 0.01), " state=", _mount_state, " girl=", girl.global_position.snapped(Vector3.ONE * 0.01), " route=", _g_route, " stuck=", snappedf(_girl_stuck, 0.1))
+		elif s == "heli_fpv":
+			_heli_set_fpv(not _heli_fpv)
 		elif s == "bzinfo":
 			for d in world.outer.bazaar.doors:
 				print("DOOR ", d["node"].name, " ", d["pos"], " sign=", d["sign"])
@@ -3749,6 +3773,7 @@ func _near_saddle_horse():
 var bike: Node3D = null
 var combine: Node3D = null
 var excavator: Node3D = null
+var heli: Node3D = null
 var _mount: Node3D = null
 var _mount_block := Vector3.INF                 # приступка, з якої Ніка сідає на коня (INF — сідає з землі)
 var _mount_kind := ""
@@ -3794,6 +3819,18 @@ func _spawn_ride_things() -> void:
 		if not combine.setup():
 			combine.queue_free()
 			combine = null
+	if ResourceLoader.exists("res://assets/models/helicopter.glb"):
+		var hpos: Vector3 = world.outer.HELI_PAD
+		preload("res://scripts/helicopter.gd").build_pad(world.yard_root, hpos, world.outer.AIR_ROT)
+		heli = preload("res://scripts/helicopter.gd").new()
+		heli.name = "Helicopter"
+		world.yard_root.add_child(heli)
+		heli.position = hpos
+		heli.rotation.y = 0.0                  # ліві двері (пілота) — на схід, до села, звідки підходить Ніка
+		heli.home = hpos
+		if not heli.setup():
+			heli.queue_free()
+			heli = null
 	if ResourceLoader.exists("res://assets/models/excavator.glb"):
 		excavator = preload("res://scripts/excavator.gd").new()
 		excavator.name = "Excavator"
@@ -3820,7 +3857,7 @@ func _girl_route_to(p: Vector3) -> Array:
 func start_mount(kind: String, n: Node3D) -> void:
 	if n == null or girl == null or _mount_state != "" or _acting != "" or girl.mounting:
 		return
-	if girl.global_position.distance_to(n.global_position) > (160.0 if kind == "horse" else 70.0):
+	if girl.global_position.distance_to(n.global_position) > (160.0 if kind == "horse" else (400.0 if kind == "heli" else 70.0)):
 		girl.say("Це далеко… Підійду ближче.", 2.0)
 		return
 	_mount = n
@@ -3864,6 +3901,17 @@ func start_mount(kind: String, n: Node3D) -> void:
 		girl.say(["Конику, біжи до мене!", "Іди-но сюди, коником покатаюсь!"][randi() % 2], 2.2)
 		if n.has_method("say"):
 			n.say("І-го-го!", 1.5)
+	elif kind == "heli":
+		var stand: Vector3 = n.to_global(n.stand_local())
+		if girl.global_position.x > -197.0:
+			# аеродром за тином: заходимо піщаною дорогою до ангара (вона йде повз майданчик)
+			_g_route = _girl_route_to(Vector3(-188.0, 0, 95.0))
+			_g_route.append(Vector3(-200.0, 0, 95.0))
+			_g_route.append_array([Vector3(-207.0, 0, 80.0), Vector3(-207.0, 0, 61.0)])
+			_g_route.append(Vector3(stand.x, 0, stand.z))
+		else:
+			_g_route = _girl_route_to(stand)
+		girl.say("Полечу на гелікоптері!", 2.0)
 	elif kind == "combine" or kind == "tractor" or kind == "excavator":
 		var c: Dictionary = n.cab_points()
 		_g_route = _girl_route_to(n.to_global(c["climb"]))
@@ -3952,6 +4000,10 @@ func _do_mount() -> void:
 			while is_instance_valid(_mount) and not _mount.step_home(get_process_delta_time()):
 				await get_tree().process_frame            # кабіна — дверима до Ніки
 		await girl.mount_cab(_mount, _mount_kind)
+	elif _mount_kind == "heli":
+		_mount.solid(false)
+		_mount.nika_begin()
+		await girl.mount_heli(_mount)
 	elif _mount_kind == "car":
 		_mount.nika_begin()
 		await girl.mount_car(_mount)
@@ -3968,6 +4020,10 @@ func _do_mount() -> void:
 		hud.toast("Джойстик: вгору — газ, вниз — гальмо, вбік — кермо. Проїдь лінію старту — і піде час кола!", 5.0)
 		return
 	hud.flight.land_text = "Злізти"
+	if _mount_kind == "heli":
+		_heli_ui(true)
+		hud.toast("Джойстик — вперед і поворот, ▲▼ — вгору й вниз. «Вид» — з кабіни. Злізти можна на землі", 6.0)
+		return
 	if _mount_kind == "excavator":
 		_excav_ui(true)
 		hud.toast("Ліво — їхати. Право: джойстик — кабіна й стріла, кнопки — рукоять і ківш. «Копати» — само, «Вид» — з кабіни", 7.0)
@@ -3981,6 +4037,13 @@ func dismount() -> void:
 	if _mount_kind == "car":
 		race_exit()
 		return
+	if _mount_kind == "heli":
+		if not _mount.on_ground():
+			hud.toast("Спершу посади гелікоптер: тримай ▼", 3.0)
+			return
+		_heli_set_fpv(false)
+		_heli_ui(false)
+		_mount.controlled = false
 	if _mount_kind == "excavator":
 		_excav_set_fpv(false)
 		if not _mount.cab_home():
@@ -3995,6 +4058,8 @@ func dismount() -> void:
 	if _mount_kind == "horse":
 		_mount.hitch_move(_mount.rotation.y, 0.0, 0.0)
 		await girl.dismount_horse()
+	elif _mount_kind == "heli":
+		await girl.dismount_heli()
 	elif _mount_kind == "combine" or _mount_kind == "tractor" or _mount_kind == "excavator":
 		_mount.ride_anim(0.0, 0.0, 0.016)
 		await girl.dismount_cab()
@@ -4169,6 +4234,17 @@ func _mount_force_off() -> void:
 	_mount = null
 	_mount_kind = ""
 	hud.flight.land_text = ""
+	if kind == "heli":
+		_heli_set_fpv(false)
+		_heli_ui(false)
+		if m and girl and is_instance_valid(m):
+			m.nika_end()                       # у повітрі сам сяде
+			girl.mount_off_now(m.to_global(m.stand_local()))
+			girl.solid_skip = []
+			if st == "mount" or st == "dismount":
+				m.open_door(false)
+			m.solid(m.on_ground())
+		return
 	if kind == "excavator":
 		_excav_ui(false)
 		_excav_set_fpv(false)
@@ -4211,6 +4287,11 @@ func _leave_mount(m: Node3D, kind: String) -> void:
 		"combine":
 			m.ride_anim(0.0, 0.0, 0.016)
 			m.solid(true)
+		"heli":
+			_heli_set_fpv(false)
+			_heli_ui(false)
+			m.nika_end()
+			m.open_door(false)
 		"excavator":
 			_excav_ui(false)
 			_excav_set_fpv(false)
@@ -4257,6 +4338,65 @@ func _excav_set_fpv(on: bool) -> void:
 		girl.visible = not on
 	hud.excav.fpv_on = on
 	hud.excav.queue_redraw()
+
+
+# ------------------------------------------------------------------ гелікоптер: керування, вид із кабіни
+var _heli_fpv := false
+var _heli_saved := [0.0, 0.0]
+var _heli_hud_t := 0.0
+
+
+func _heli_ui(on: bool) -> void:
+	hud.show_heli(on)
+	hud.heli.fpv_on = _heli_fpv and on
+	if not on:
+		# як у режимі Ніки: без «▲▼» (швидкість задає джойстик)
+		hud.flight.show_up = false
+		hud.flight.show_down = false
+		hud.flight.up_small = "бігти"
+		hud.flight.up_big = "»"
+
+
+func _heli_set_fpv(on: bool) -> void:
+	if on == _heli_fpv:
+		return
+	if on and (heli == null or _mount_kind != "heli" or _mount_state != "ride"):
+		return
+	_heli_fpv = on
+	if on:
+		_heli_saved = [rig.yaw, rig.pitch]
+		rig.yaw = 0.0
+		rig.pitch = 0.0
+		rig.fpv = heli.eye_node()
+		rig.cam.near = 0.05
+	else:
+		rig.fpv = null
+		rig.cam.near = 0.1
+		rig.yaw = _heli_saved[0]
+		rig.pitch = _heli_saved[1]
+	if girl:
+		girl.visible = not on
+	hud.heli.fpv_on = on
+	hud.heli.queue_redraw()
+
+
+func _heli_drive(delta: float) -> void:
+	var m = _mount
+	m.controlled = true
+	m.joy = hud.flight.joy
+	m.climb = hud.flight.climb
+	girl.ride_step(delta, 0.0)
+	_heli_hud_t -= delta
+	if _heli_hud_t <= 0.0:
+		_heli_hud_t = 0.1
+		hud.heli.alt = m.altitude()
+		hud.heli.spd = absf(m.speed) * 3.6
+		hud.heli.rpm = m.rotor_k
+		hud.heli.queue_redraw()
+	if _heli_fpv:
+		rig.fpv_basis = m.eye_basis()
+	else:
+		_mount_follow(delta, absf(m.speed) > 1.0 or absf(m.yaw_rate) > 0.1, 1.6)
 
 
 func _excav_drive(delta: float) -> void:
@@ -4352,6 +4492,9 @@ func _mount_drive(delta: float) -> void:
 		return
 	if _mount_kind == "excavator":
 		_excav_drive(delta)
+		return
+	if _mount_kind == "heli":
+		_heli_drive(delta)
 		return
 	var j: Vector2 = hud.flight.joy
 	var fast: bool = j.length() > 0.9
@@ -4489,8 +4632,8 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 		rig.inside_box = AABB()
 	var m := _mount
 	var base: Vector3 = m.global_position if m and is_instance_valid(m) else girl.global_position
-	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9, "excavator": 1.8}.get(_mount_kind, 1.0)
-	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2, "excavator": 10.5}.get(_mount_kind, 4.2)
+	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9, "excavator": 1.8, "heli": 1.6}.get(_mount_kind, 1.0)
+	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2, "excavator": 10.5, "heli": 12.0}.get(_mount_kind, 4.2)
 	rig.focus = base + Vector3(0, fy, 0)
 	rig.target = rig.target.lerp(rig.focus, 1.0 - exp(-delta * 8.0))
 	var k := 1.0 - exp(-delta * 2.0)
@@ -4506,7 +4649,7 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 # Торкнувся будь-кого (людей, тварин, Beep, продавців — і тих, кого додамо потім), коли керуєш Нікою:
 # вона йде до нього, вітається, той відповідає, далі — звичайні справи цього персонажа (меню).
 # Гриби, ягоди й яблука Ніка збирає сама у свій кошик.
-const NOT_CHARACTERS := ["bike", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "excavator", "bz_furn", "girl", "house", "room_exit", "bench",
+const NOT_CHARACTERS := ["bike", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "excavator", "heli", "bz_furn", "girl", "house", "room_exit", "bench",
 	"plane", "bowl", "cart", "garden_cart", "gold_flower", "stall", "pies", "well", "terrarium", "drone", "firefly"]
 const BIG_ANIMALS := ["horse", "bull", "cow", "dragon"]
 const SMALL_ANIMALS := ["puppy", "hare", "bird", "gecko", "cat"]
@@ -5306,6 +5449,11 @@ func _show_vehicle_menu() -> void:
 				["vm_horn", "Посигналити", Color(0.8, 0.28, 0.2)],
 				["vm_reset", "Повернутися на старт", Color(0.35, 0.55, 0.8)],
 				["vm_off", "Додому (в село)", Color(0.45, 0.45, 0.6)]], Color(0.85, 0.2, 0.18))
+		"heli":
+			hud.show_choice("Гелікоптер", [
+				["vm_view", "Вид: " + ("ззовні" if _heli_fpv else "з кабіни"), Color(0.3, 0.55, 0.8)],
+				["vm_doors", "Двері: " + ("зачинити" if heli and heli.doors_open() else "відчинити всі"), Color(0.35, 0.65, 0.9)],
+				["vm_off", "Злізти (на землі)", Color(0.45, 0.45, 0.6)]], Color(0.35, 0.65, 0.9))
 		"excavator":
 			hud.show_choice("Екскаватор", [
 				["vm_view", "Вид: " + ("ззовні" if _excav_fpv else "з кабіни"), Color(0.3, 0.55, 0.8)],
@@ -5340,7 +5488,13 @@ func _vehicle_do(name: String) -> void:
 		"vm_fast":
 			_gait = ""
 		"vm_view":
-			_excav_set_fpv(not _excav_fpv)
+			if _mount_kind == "heli":
+				_heli_set_fpv(not _heli_fpv)
+			else:
+				_excav_set_fpv(not _excav_fpv)
+		"vm_doors":
+			if heli:
+				heli.open_all(not heli.doors_open())
 		"vm_dig":
 			if excavator:
 				excavator.toggle_auto()
