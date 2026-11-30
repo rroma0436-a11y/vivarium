@@ -31,6 +31,8 @@ var last_drag := -100.0             # коли гравець востаннє �
 var sky_ok := true
 const SKY_PITCH := 72.0             # наскільки високо можна задерти погляд (градуси над обрієм)
 var _last_focus := Vector3.INF
+var fpv: Node3D = null              # погляд з кабіни екскаватора: камера в цій точці, yaw/pitch — лише оглядання пальцем
+var fpv_basis := Basis()            # куди дивиться кабіна
 
 
 func sky_up() -> float:
@@ -114,7 +116,7 @@ var _node_count := -1
 func _cut_step(delta: float) -> void:
 	for mi in _hidden.keys():
 		_hidden[mi] = float(_hidden[mi]) - delta
-	var on := collide_mask != 0 and is_inside_tree()
+	var on := collide_mask != 0 and is_inside_tree() and fpv == null
 	if not on:
 		if not _hidden.is_empty():
 			_unhide_all()
@@ -184,6 +186,11 @@ func _unhide_all() -> void:
 
 
 func _apply() -> void:
+	if fpv != null and is_instance_valid(fpv):
+		yaw = clampf(yaw, -140.0, 140.0)
+		pitch = clampf(pitch, -60.0, 50.0)
+		cam.global_transform = Transform3D(fpv_basis * Basis.from_euler(Vector3(deg_to_rad(-pitch), deg_to_rad(-yaw), 0.0)), fpv.global_position)
+		return
 	yaw = clampf(yaw, yaw_center - yaw_limit, yaw_center + yaw_limit)
 	var sky_on := sky_ok and inside_box.size == Vector3.ZERO
 	pitch = clampf(pitch, pitch_min, maxf(SKY_PITCH, pitch_max) if sky_on else pitch_max)

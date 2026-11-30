@@ -1702,6 +1702,14 @@ func mount_cab(v: Node3D, kind: String) -> void:
 	cab = v.cab_points()
 	var c := cab
 	var G := v.to_local(global_position)
+	if c.get("excav", false):
+		await _excav_go(v, G, true)
+		if _keys_abort:
+			v.open_door(false)
+			return
+		mounting = false
+		say(["Заводжу мотор!", "Поїхали копати!", "Я — екскаваторниця!"][randi() % 3], 2.0)
+		return
 	if c.get("ladder", false):
 		await _play_keys(v, _ladder_keys(c, G, true))
 		if _keys_abort:
@@ -1769,6 +1777,72 @@ func mount_cab(v: Node3D, kind: String) -> void:
 	say(["Заводжу мотор!", "Поїхали!", "Я — комбайнерка!" if kind == "combine" else "Тр-р-р, поїхали!"][randi() % 3], 2.0)
 
 
+func _excav_go(v: Node3D, G: Vector3, up: bool) -> void:
+	## Екскаватор: Ніка підходить ліворуч до гусениці, береться за край платформи, ставить ногу на гусеницю,
+	## підтягується на платформу, відчиняє двері, переступає через приступку в кабіну й сідає. Злазить — навпаки.
+	var hs := _hips_up()
+	var yi := -PI / 2.0
+	var e := func(x: float, y: float, z: float) -> Vector3: return v.eb(x, y, z)
+	var hp := func(x: float, y: float, z: float) -> Vector3: return v.eb(x, y, 0.0) + Vector3(0, v.S * z + hs, 0)
+	var fo := func(x: float, y: float, z: float) -> Vector3: return v.eb(x, y, z) + Vector3(0, ANK, 0)
+	var ik := func(l: Vector3, r: Vector3, lh = null, rh = null) -> Dictionary:
+		var d := {"LeftFoot": [l, 1.0], "RightFoot": [r, 1.0]}
+		if lh != null:
+			d["LeftHand"] = [lh, 1.0]
+		if rh != null:
+			d["RightHand"] = [rh, 1.0]
+		return d
+	var S_h: Vector3 = v.seat_local()
+	var fl: Vector3 = v.foot_local(0)
+	var fr: Vector3 = v.foot_local(1)
+	var W: Array = [
+		{"d": 0.5, "hips": hp.call(-1.95, 0.2, 0.0), "yaw": yi, "lean": 0.0,
+			"ik": ik.call(fo.call(-1.95, 0.28, 0.0), fo.call(-1.95, 0.12, 0.0))},
+		{"d": 0.7, "hips": hp.call(-1.75, 0.2, 0.0), "yaw": yi, "lean": 0.3,
+			"ik": ik.call(fo.call(-1.75, 0.28, 0.0), fo.call(-1.75, 0.12, 0.0), e.call(-1.15, -0.05, 1.2), e.call(-1.15, 0.45, 1.2))},
+		{"d": 0.7, "hips": hp.call(-1.6, 0.2, 0.45), "yaw": yi, "lean": 0.35,
+			"ik": ik.call(fo.call(-1.17, 0.25, 0.75), fo.call(-1.75, 0.12, 0.0), e.call(-1.1, -0.1, 1.25), e.call(-1.1, 0.45, 1.25))},
+		{"d": 0.8, "hips": hp.call(-1.35, 0.2, 0.85), "yaw": yi, "lean": 0.4,
+			"ik": ik.call(fo.call(-1.17, 0.25, 0.75), fo.call(-1.05, 0.1, 1.17), e.call(-1.0, -0.2, 1.7), e.call(-1.0, 0.45, 1.6))},
+		{"d": 0.7, "hips": hp.call(-1.05, 0.15, 1.17), "yaw": yi, "lean": 0.1, "door": true,
+			"ik": ik.call(fo.call(-1.1, 0.28, 1.17), fo.call(-1.1, 0.08, 1.17))},
+		{"d": 0.7, "hips": hp.call(-0.95, 0.15, 1.4), "yaw": yi * 0.5, "lean": 0.15,
+			"ik": ik.call(fo.call(-1.0, 0.2, 1.4), fo.call(-1.1, 0.05, 1.17), e.call(-1.0, -0.2, 1.9))},
+		{"d": 0.7, "hips": hp.call(-0.75, 0.12, 1.62), "yaw": yi * 0.15, "lean": 0.1,
+			"ik": ik.call(fo.call(-0.8, 0.2, 1.62), fo.call(-0.85, 0.0, 1.62))},
+		{"d": 0.7, "hips": S_h, "yaw": 0.0, "lean": 0.12, "door": false,
+			"ik": ik.call(fl, fr, "grip_l", "grip_r")},
+	]
+	var seq: Array = W if up else W.duplicate()
+	if not up:
+		seq.reverse()
+	var keys: Array = []
+	var t := 0.0
+	if up:
+		keys.append({"t": 0.0, "hips": Vector3(G.x, hs, G.z), "yaw": yi, "anim": "walk", "anim_speed": 0.9,
+			"ik": {"LeftFoot": [Vector3(G.x, ANK, G.z - 0.08), 0.0], "RightFoot": [Vector3(G.x, ANK, G.z + 0.08), 0.0]}})
+	for i in seq.size():
+		var k: Dictionary = (seq[i] as Dictionary).duplicate()
+		if i > 0 or up:
+			t += float(k["d"])
+		k["t"] = t
+		if k.has("door") and not up:
+			k["door"] = not bool(k["door"])
+		if up and i == 0:
+			k["anim"] = "idle"
+		keys.append(k)
+	if not up:
+		(keys[keys.size() - 1] as Dictionary)["anim"] = "idle"
+	var total := t
+	if up:
+		var sit_later := func():
+			await get_tree().create_timer(maxf(total - 1.5, 0.1)).timeout
+			if mounting and mount == v and pose and not _keys_abort:
+				create_tween().tween_property(pose, "sit", 1.0, 0.6)
+		sit_later.call()
+	await _play_keys(v, keys)
+
+
 func mount_car(v: Node3D) -> void:
 	## Сідає в гоночне авто збоку: стає біля кокпіту, береться руками за борт, підтягується, переступає
 	## ногами всередину, повертається обличчям уперед, сідає й бере кермо. (Ніка стоїть ліворуч від авто, +X.)
@@ -1828,6 +1902,14 @@ func dismount_cab() -> void:
 		# поки їхала, ноги були в позі «сидить» — вона перекривала IK, і Ніка злазила з зігнутими ногами,
 		# не ставлячи їх на сходинки; плавно знімаємо її, щоб спуск був як підйом, тільки навпаки
 		create_tween().tween_property(pose, "sit", 0.0, 0.4)
+	if c.get("excav", false):
+		await _excav_go(v, Vector3.ZERO, false)
+		v.open_door(false)
+		if _keys_abort:
+			return
+		play("idle")
+		_mount_done()
+		return
 	if c.get("ladder", false):
 		await _play_keys(v, _ladder_keys(c, Vector3.ZERO, false))
 		v.open_door(false)
@@ -2075,7 +2157,16 @@ func ride_step(delta: float, v: float) -> void:
 	_physics_step(delta)
 	_ride_t += delta
 	rotation.y = mount.global_rotation.y
-	if mount_kind in ["combine", "tractor"]:
+	if mount_kind == "excavator":
+		rotation.y = mount.cab_yaw()                 # сидить у кабіні — повертається разом із нею
+		if pose:
+			pose.life = 0.0
+			pose.lean = 0.12
+			pose.sit = minf(1.0, pose.sit + delta * 2.5)
+			pose.ik = {"LeftHand": [mount.grip_global(true), 1.0], "RightHand": [mount.grip_global(false), 1.0],
+				"LeftFoot": [mount.foot_global(0), 1.0], "RightFoot": [mount.foot_global(1), 1.0]}
+		place_hips(mount.seat_global())
+	elif mount_kind in ["combine", "tractor"]:
 		if pose:
 			pose.life = 0.0
 			pose.lean = 0.12

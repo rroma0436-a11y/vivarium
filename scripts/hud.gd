@@ -26,6 +26,7 @@ var _on_dialog_close: Callable
 var buttons := {}
 var bottom_bar: Control
 var flight                            # керування польотом на драконі
+var excav                             # керування екскаватором (excav_pad.gd)
 
 
 func _ready() -> void:
@@ -44,6 +45,8 @@ func _ready() -> void:
 	_build_beep_menu()
 	flight = preload("res://scripts/flight_pad.gd").new()
 	add_child(flight)
+	excav = preload("res://scripts/excav_pad.gd").new()
+	add_child(excav)
 	Game.changed.connect(refresh)
 	refresh()
 	# виріз камери й заокруглені кути телефону не мають закривати кнопки й написи
@@ -521,6 +524,7 @@ const GIRL_ITEMS := [
 	["nk_forest", "У грибний ліс", Color(0.35, 0.55, 0.3)],
 	["nk_horse", "Покликати коня", Color(0.55, 0.38, 0.22)],
 	["nk_race", "На автодром!", Color(0.85, 0.2, 0.18)],
+	["nk_excavator", "Поїхати на екскаваторі", Color(0.9, 0.62, 0.15)],
 	["nk_jump", "Пострибати", Color(0.85, 0.3, 0.4)],
 	["nk_beep", "Покликати Beep", Color(0.3, 0.72, 0.7)],
 ]
@@ -654,6 +658,8 @@ func toast(text: String, secs := 2.5) -> void:
 
 
 func _process(delta: float) -> void:
+	if excav:
+		excav.set_suspended(dialog_open())
 	if flight:
 		flight.set_suspended(dialog_open())          # діалог/меню зверху: джойстик, «бігти» й «Меню» не перекривають кнопки
 	if _sky_btn and _sky_btn.visible and Time.get_ticks_msec() / 1000.0 - _sky_seen > 0.3:
@@ -1154,6 +1160,16 @@ func show_sky_button(on: bool, looking_up: bool) -> void:
 	_sky_seen = Time.get_ticks_msec() / 1000.0
 	_sky_btn.text = "↓ Назад" if looking_up else "☁ Небо"
 	_sky_btn.visible = on and not big_map_open() and not dialog_open()
+
+
+func show_excav(on: bool) -> void:
+	## Екскаватор: праворуч — його джойстик і кнопки, «Злізти» й «Меню» — посередині.
+	excav.reset()
+	excav.visible = on
+	flight.center_btns = on
+	if on:
+		move_child(excav, get_child_count() - 1)
+		move_child(flight, get_child_count() - 1)
 
 
 func show_flight(on: bool) -> void:

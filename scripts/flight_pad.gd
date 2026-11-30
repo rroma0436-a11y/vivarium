@@ -42,12 +42,15 @@ func _down_rect() -> Rect2:
 	return Rect2(size.x - 170, size.y - 180, 140, 130)
 
 
+var center_btns := false              # екскаватор: «Злізти» й «Меню» — посередині знизу (праворуч — його джойстик і кнопки)
+
+
 func _home_rect() -> Rect2:
-	return Rect2(size.x - 390, size.y - 130, 190, 90)
+	return Rect2(size.x * 0.5 - 95 if center_btns else size.x - 390, size.y - 130, 190, 90)
 
 
 func _land_rect() -> Rect2:
-	return Rect2(size.x - 390, size.y - 240, 190, 90)
+	return Rect2(size.x * 0.5 - 95 if center_btns else size.x - 390, size.y - 240, 190, 90)
 
 
 var suspended := false            # відкритий діалог чи меню — кнопки не малюються й не ловлять дотики (не закривають «Добре!»)

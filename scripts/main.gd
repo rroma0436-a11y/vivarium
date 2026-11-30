@@ -114,6 +114,12 @@ func _ready() -> void:
 			stop_beep_control()
 		elif plane and riding:
 			plane.go_home())
+	hud.excav.view_pressed.connect(func(): _excav_set_fpv(not _excav_fpv))
+	hud.excav.dig_pressed.connect(func():
+		if excavator and _mount_kind == "excavator" and _mount_state == "ride":
+			excavator.toggle_auto()
+			hud.excav.dig_on = excavator.auto_dig
+			hud.excav.queue_redraw())
 	hud.flight.land_pressed.connect(func():
 		if _ctl_girl and _mount_state == "ride":
 			dismount()
@@ -728,6 +734,11 @@ func _tap_object(kind: String) -> void:
 				start_mount("combine", combine)
 			else:
 				hud.toast("Комбайн. Керуй Нікою — і вона залізе в кабіну й поїде!", 3.0)
+		"excavator":
+			if _ctl_girl and excavator:
+				start_mount("excavator", excavator)
+			else:
+				hud.toast("Екскаватор. Керуй Нікою — і вона залізе в кабіну, поїде й покопає!", 3.0)
 		"tractor":
 			if _ctl_girl and tractor and tractor.state == "parked" and grandpa.doing not in ["plow", "tractor"]:
 				start_mount("tractor", tractor)
@@ -1021,7 +1032,7 @@ func _on_action(name: String) -> void:
 			start_beep_control()
 		"girl_ctl":
 			start_girl_control()
-		"nk_forest", "nk_home", "nk_bazaar", "nk_grandpa", "nk_granny", "nk_bike", "nk_horse", "nk_combine", "nk_tractor", "nk_jump", "nk_beep", "nk_race":
+		"nk_forest", "nk_home", "nk_bazaar", "nk_grandpa", "nk_granny", "nk_bike", "nk_horse", "nk_combine", "nk_tractor", "nk_excavator", "nk_jump", "nk_beep", "nk_race":
 			_nika_do(name)
 		"home":
 			beep.say("Летимо додому!", 2.0)
@@ -2135,6 +2146,8 @@ func _nika_do(what: String) -> void:
 				start_mount("combine", combine)
 		"nk_tractor":
 			start_mount("tractor", tractor)
+		"nk_excavator":
+			start_mount("excavator", excavator)
 		"nk_race":
 			race_choose()
 		"nk_jump":
@@ -3392,7 +3405,7 @@ func _run_demo() -> void:
 			start_girl_control()
 		elif s.begins_with("mount:"):
 			var k := s.substr(6)
-			start_mount(k, {"combine": combine, "tractor": tractor, "bike": bike, "horse": _near_saddle_horse()}.get(k))
+			start_mount(k, {"combine": combine, "tractor": tractor, "excavator": excavator, "bike": bike, "horse": _near_saddle_horse()}.get(k))
 		elif s == "dismount":
 			dismount()
 		elif s.begins_with("meet:"):
@@ -3735,6 +3748,7 @@ func _near_saddle_horse():
 	return best
 var bike: Node3D = null
 var combine: Node3D = null
+var excavator: Node3D = null
 var _mount: Node3D = null
 var _mount_block := Vector3.INF                 # приступка, з якої Ніка сідає на коня (INF — сідає з землі)
 var _mount_kind := ""
@@ -3780,6 +3794,15 @@ func _spawn_ride_things() -> void:
 		if not combine.setup():
 			combine.queue_free()
 			combine = null
+	if ResourceLoader.exists("res://assets/models/excavator.glb"):
+		excavator = preload("res://scripts/excavator.gd").new()
+		excavator.name = "Excavator"
+		world.yard_root.add_child(excavator)
+		excavator.position = world.outer.EXCAV_POS
+		excavator.rotation.y = world.outer.SHED_YAW
+		if not excavator.setup():
+			excavator.queue_free()
+			excavator = null
 
 
 func _girl_route_to(p: Vector3) -> Array:
@@ -3841,10 +3864,10 @@ func start_mount(kind: String, n: Node3D) -> void:
 		girl.say(["Конику, біжи до мене!", "Іди-но сюди, коником покатаюсь!"][randi() % 2], 2.2)
 		if n.has_method("say"):
 			n.say("І-го-го!", 1.5)
-	elif kind == "combine" or kind == "tractor":
+	elif kind == "combine" or kind == "tractor" or kind == "excavator":
 		var c: Dictionary = n.cab_points()
 		_g_route = _girl_route_to(n.to_global(c["climb"]))
-		girl.say("Залізу в кабіну!" if kind == "combine" else "Покатаюсь на тракторі!", 2.0)
+		girl.say({"combine": "Залізу в кабіну!", "excavator": "Піду покопаю землю!"}.get(kind, "Покатаюсь на тракторі!"), 2.0)
 	else:
 		_g_route = _girl_route_to(n.to_global(Vector3(0.42, 0, -0.05)))
 		girl.say("Покатаюсь на велосипеді!", 2.0)
@@ -3921,10 +3944,13 @@ func _do_mount() -> void:
 			await girl.mount_horse(_mount, _mount_block)
 		else:
 			await girl.mount_horse(_mount, girl.global_position, 0.0)
-	elif _mount_kind == "combine" or _mount_kind == "tractor":
+	elif _mount_kind == "combine" or _mount_kind == "tractor" or _mount_kind == "excavator":
 		_mount.solid(false)
-		if _mount_kind == "tractor":
+		if _mount_kind != "combine":
 			_mount.nika_begin()
+		if _mount_kind == "excavator":
+			while is_instance_valid(_mount) and not _mount.step_home(get_process_delta_time()):
+				await get_tree().process_frame            # кабіна — дверима до Ніки
 		await girl.mount_cab(_mount, _mount_kind)
 	elif _mount_kind == "car":
 		_mount.nika_begin()
@@ -3942,6 +3968,10 @@ func _do_mount() -> void:
 		hud.toast("Джойстик: вгору — газ, вниз — гальмо, вбік — кермо. Проїдь лінію старту — і піде час кола!", 5.0)
 		return
 	hud.flight.land_text = "Злізти"
+	if _mount_kind == "excavator":
+		_excav_ui(true)
+		hud.toast("Ліво — їхати. Право: джойстик — кабіна й стріла, кнопки — рукоять і ківш. «Копати» — само, «Вид» — з кабіни", 7.0)
+		return
 	hud.toast("Джойстик — їхати, «Меню» — керування саме цим транспортом, «Злізти» — на землю", 4.0)
 
 
@@ -3951,6 +3981,13 @@ func dismount() -> void:
 	if _mount_kind == "car":
 		race_exit()
 		return
+	if _mount_kind == "excavator":
+		_excav_set_fpv(false)
+		if not _mount.cab_home():
+			_excav_off = true                      # спершу кабіна повертається дверима до землі (див. _excav_drive)
+			return
+		_excav_off = false
+		_excav_ui(false)
 	_auto_ride = []
 	_mount_state = "dismount"
 	_mount_v = 0.0
@@ -3958,7 +3995,7 @@ func dismount() -> void:
 	if _mount_kind == "horse":
 		_mount.hitch_move(_mount.rotation.y, 0.0, 0.0)
 		await girl.dismount_horse()
-	elif _mount_kind == "combine" or _mount_kind == "tractor":
+	elif _mount_kind == "combine" or _mount_kind == "tractor" or _mount_kind == "excavator":
 		_mount.ride_anim(0.0, 0.0, 0.016)
 		await girl.dismount_cab()
 	else:
@@ -4132,12 +4169,19 @@ func _mount_force_off() -> void:
 	_mount = null
 	_mount_kind = ""
 	hud.flight.land_text = ""
-	if m and girl and (kind == "combine" or kind == "tractor") and st != "mount":
+	if kind == "excavator":
+		_excav_ui(false)
+		_excav_set_fpv(false)
+		if m and is_instance_valid(m):
+			m.auto_dig = false
+			m._sw = 0.0
+			m._set_pose()
+	if m and girl and (kind == "combine" or kind == "tractor" or kind == "excavator") and st != "mount":
 		_cab_off_alone(m, kind, st == "dismount")      # злазить драбинкою сама, а не опиняється одразу на землі
 		return
 	if m and girl:
 		var off := Vector3(0.9 if kind == "horse" else 0.45, 0, 0)
-		if kind == "combine" or kind == "tractor":
+		if kind == "combine" or kind == "tractor" or kind == "excavator":
 			off = m.cab_points()["climb"]
 		girl.mount_off_now(m.to_global(off))
 		girl.solid_skip = []
@@ -4167,10 +4211,85 @@ func _leave_mount(m: Node3D, kind: String) -> void:
 		"combine":
 			m.ride_anim(0.0, 0.0, 0.016)
 			m.solid(true)
+		"excavator":
+			_excav_ui(false)
+			_excav_set_fpv(false)
+			m.ride_anim(0.0, 0.0, 0.016)
+			m.nika_end()
+			m.solid(true)
 		"tractor":
 			m.nika_end()
 		"car":
 			m.nika_end()
+
+
+# ------------------------------------------------------------------ екскаватор: їзда, важелі, вид із кабіни
+var _excav_off := false                 # Ніка просить злізти, а кабіна ще повертається дверима до землі
+var _excav_fpv := false
+var _fpv_saved := [0.0, 0.0]
+
+
+func _excav_ui(on: bool) -> void:
+	_excav_off = false
+	hud.show_excav(on)
+	hud.excav.dig_on = false
+	hud.excav.fpv_on = _excav_fpv and on
+
+
+func _excav_set_fpv(on: bool) -> void:
+	if on == _excav_fpv:
+		return
+	if on and (_mount == null or _mount_kind != "excavator" or _mount_state != "ride"):
+		return
+	_excav_fpv = on
+	if on:
+		_fpv_saved = [rig.yaw, rig.pitch]
+		rig.yaw = 0.0
+		rig.pitch = 0.0
+		rig.fpv = _mount.eye_node()
+		rig.cam.near = 0.05
+	else:
+		rig.fpv = null
+		rig.cam.near = 0.1
+		rig.yaw = _fpv_saved[0]
+		rig.pitch = _fpv_saved[1]
+	if girl:
+		girl.visible = not on
+	hud.excav.fpv_on = on
+	hud.excav.queue_redraw()
+
+
+func _excav_drive(delta: float) -> void:
+	## Гусениці: джойстик уперед/назад — їхати, вбік — розвертатися (навіть на місці). Праворуч — кабіна, стріла, рукоять, ківш.
+	var m = _mount
+	var j: Vector2 = hud.flight.joy
+	var pad = hud.excav
+	var inp := {"swing": pad.swing, "boom": pad.boom, "arm": pad.arm, "bucket": pad.bucket}
+	if _excav_off:
+		inp = {}
+		j = Vector2.ZERO
+		if m.step_home(delta):
+			dismount()
+			return
+	var thr := j.y if absf(j.y) > 0.12 else 0.0
+	var want := 1.7 * thr * (1.0 if thr > 0.0 else 0.6)
+	var wz := -clampf(j.x, -1.0, 1.0) * 0.9 if absf(j.x) > 0.15 else 0.0
+	m.rotation.y = wrapf(m.rotation.y + wz * delta, -PI, PI)
+	_mount_v = move_toward(_mount_v, want, delta * 2.2)
+	var old: Vector3 = m.global_position
+	var step := Vector3(sin(m.rotation.y), 0, cos(m.rotation.y)) * _mount_v * delta
+	var p := _mount_move(old, step, 1.7, delta)
+	if p.distance_to(old) < step.length() * 0.3:
+		_mount_v = move_toward(_mount_v, 0.0, delta * 6.0)          # уперлися — гальмуємо
+	m.global_position = Vector3(p.x, Util.bridge_y(p), p.z)
+	m.ride_anim(_mount_v, wz, delta)
+	m.work(delta, inp)
+	hud.excav.dig_on = m.auto_dig
+	girl.ride_step(delta, _mount_v)
+	if _excav_fpv:
+		rig.fpv_basis = m.eye_basis()
+	else:
+		_mount_follow(delta, absf(_mount_v) > 0.2 or absf(wz) > 0.1)
 
 
 func _mount_move(old: Vector3, step: Vector3, r: float, delta: float) -> Vector3:
@@ -4230,6 +4349,9 @@ func _mount_drive(delta: float) -> void:
 		return
 	if _mount_kind == "car":
 		_car_drive(delta)
+		return
+	if _mount_kind == "excavator":
+		_excav_drive(delta)
 		return
 	var j: Vector2 = hud.flight.joy
 	var fast: bool = j.length() > 0.9
@@ -4367,8 +4489,8 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 		rig.inside_box = AABB()
 	var m := _mount
 	var base: Vector3 = m.global_position if m and is_instance_valid(m) else girl.global_position
-	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9}.get(_mount_kind, 1.0)
-	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2}.get(_mount_kind, 4.2)
+	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9, "excavator": 1.8}.get(_mount_kind, 1.0)
+	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2, "excavator": 10.5}.get(_mount_kind, 4.2)
 	rig.focus = base + Vector3(0, fy, 0)
 	rig.target = rig.target.lerp(rig.focus, 1.0 - exp(-delta * 8.0))
 	var k := 1.0 - exp(-delta * 2.0)
@@ -4384,7 +4506,7 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 # Торкнувся будь-кого (людей, тварин, Beep, продавців — і тих, кого додамо потім), коли керуєш Нікою:
 # вона йде до нього, вітається, той відповідає, далі — звичайні справи цього персонажа (меню).
 # Гриби, ягоди й яблука Ніка збирає сама у свій кошик.
-const NOT_CHARACTERS := ["bike", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "bz_furn", "girl", "house", "room_exit", "bench",
+const NOT_CHARACTERS := ["bike", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "excavator", "bz_furn", "girl", "house", "room_exit", "bench",
 	"plane", "bowl", "cart", "garden_cart", "gold_flower", "stall", "pies", "well", "terrarium", "drone", "firefly"]
 const BIG_ANIMALS := ["horse", "bull", "cow", "dragon"]
 const SMALL_ANIMALS := ["puppy", "hare", "bird", "gecko", "cat"]
@@ -5184,6 +5306,12 @@ func _show_vehicle_menu() -> void:
 				["vm_horn", "Посигналити", Color(0.8, 0.28, 0.2)],
 				["vm_reset", "Повернутися на старт", Color(0.35, 0.55, 0.8)],
 				["vm_off", "Додому (в село)", Color(0.45, 0.45, 0.6)]], Color(0.85, 0.2, 0.18))
+		"excavator":
+			hud.show_choice("Екскаватор", [
+				["vm_view", "Вид: " + ("ззовні" if _excav_fpv else "з кабіни"), Color(0.3, 0.55, 0.8)],
+				["vm_dig", "Копати само: " + ("стоп" if excavator and excavator.auto_dig else "почати"), Color(0.85, 0.5, 0.15)],
+				["vm_horn", "Посигналити", Color(0.8, 0.28, 0.2)],
+				["vm_off", "Злізти", Color(0.45, 0.45, 0.6)]], Color(0.9, 0.62, 0.15))
 		"combine":
 			hud.show_choice("Комбайн", [
 				["vm_reel", "Мотовило: " + ("зупинити" if combine and combine.reel_on else "запустити"), Color(0.8, 0.5, 0.2)],
@@ -5211,6 +5339,13 @@ func _vehicle_do(name: String) -> void:
 			_gait = "slow"
 		"vm_fast":
 			_gait = ""
+		"vm_view":
+			_excav_set_fpv(not _excav_fpv)
+		"vm_dig":
+			if excavator:
+				excavator.toggle_auto()
+				hud.excav.dig_on = excavator.auto_dig
+				hud.excav.queue_redraw()
 		"vm_reel":
 			if combine:
 				combine.reel_on = not combine.reel_on
