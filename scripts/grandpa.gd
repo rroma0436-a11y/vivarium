@@ -1597,9 +1597,9 @@ func _lead_horse(id: int, h: Node3D, way: Array) -> bool:
 			var d := to.length()
 			if d < 0.3 or id != job:
 				break
-			var hd := lerp_angle(h.rotation.y, atan2(to.x, to.z), 1.0 - exp(-dt * 2.5))
-			var sp := minf(1.0, maxf(0.35, d * 1.2))
-			h.hitch_move(hd, sp, dt)
+			var k: float = h.hitch_turn(atan2(to.x, to.z), dt, 1.5)
+			var sp := minf(1.0, maxf(0.35, d * 1.2)) * k
+			h.hitch_move(h.rotation.y, sp, dt)
 			_lead_pose(h, sp)
 			await get_tree().process_frame
 		if id != job:

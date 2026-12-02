@@ -79,6 +79,8 @@ static func steer(pos: Vector3, target: Vector3, me := 0.25, min_h := 0.0, list:
 			var r: float = float(it[1]) + me
 			if p.distance_to(c) < r - 0.02:
 				continue          # уже всередині (виштовхне push_out)
+			if t.distance_to(c) < r - 0.05:
+				continue          # сама ціль усередині цієї перешкоди (черга, поріг) — навколо неї не кружляємо
 			var s := (c - p).dot(u)
 			if s <= 0.0 or s > L + r:
 				continue

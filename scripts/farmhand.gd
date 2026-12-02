@@ -1,4 +1,5 @@
 extends "res://scripts/npc.gd"
+const BikeKeys := preload("res://scripts/bike_keys.gd")
 ## Працівник ферми: зранку з'являється (виходить із своєї хати в селі), іде на ферму, робить свої справи,
 ## ввечері, коли все зроблено, іде додому й зникає до ранку.
 ## Похідні класи (groom, shepherd, granny) задають work_step() і before_leave().
@@ -13,6 +14,16 @@ var _pause_work := 2.0
 var _wide := Rect2()                   # межі ходіння по світу (до ферми)
 var road_i := 0                        # у way: точка на дорозі біля воріт подвір'я (звідти — на подвір'я)
 const FARM_BOUNDS := Rect2(-200.0, -75.0, 270.0, 173.0)
+
+
+func _enter_tree() -> void:
+	crowd_r = 0.25
+	Crowd.add(self, crowd_r)
+
+
+func crowd_active() -> bool:
+	## Інші обходять цього працівника, поки він видимий і сам ходить (не їде на велосипеді, не керований гравцем).
+	return visible and process_mode != Node.PROCESS_MODE_DISABLED and not _on_bike
 
 
 func start_farm(home: Vector3, route: Array, from_h: float, to_h: float, at_road := 4) -> void:
@@ -217,6 +228,7 @@ var _hip_h := 0.9
 
 func give_bike(b: Node3D, info: Dictionary, route: Array, park: Transform3D, walk: Array) -> void:
 	bike = b
+	bike.seat_override = BikeKeys.SEAT * _bk()
 	hut = info
 	ride_way = route
 	bike_farm = park
@@ -330,66 +342,112 @@ func _into_hut() -> void:
 	_near_hut = false
 
 
+func _bk() -> float:
+	## Зріст відносно Ніки — за розміром його велосипеда (main підбирає його під зріст).
+	return bike.size / BikeKeys.NIKA_SIZE if bike else 1.0
+
+
 func _bike_ik(w: float) -> Dictionary:
 	var bb := bike.global_transform.basis.orthonormalized()
-	return {"LeftHand": [bike.grip_global(true) + bb * Vector3(0, 0.02, -0.035), w],
-		"RightHand": [bike.grip_global(false) + bb * Vector3(0, 0.02, -0.035), w],
-		"LeftFoot": [bike.pedal_global(true) + bb * Vector3(0, 0.06, -0.03), w],
-		"RightFoot": [bike.pedal_global(false) + bb * Vector3(0, 0.06, -0.03), w]}
+	var k := _bk()
+	return {"LeftHand": [bike.grip_global(true) + bb * Vector3(0, 0.02, -0.035) * k, w],
+		"RightHand": [bike.grip_global(false) + bb * Vector3(0, 0.02, -0.035) * k, w],
+		"LeftFoot": [bike.pedal_global(true) + bb * Vector3(0, 0.06, -0.03) * k, w],
+		"RightFoot": [bike.pedal_global(false) + bb * Vector3(0, 0.06, -0.03) * k, w]}
+
+
+func _bpt(b: Node3D, v, k: float) -> Variant:
+	if v is Vector3:
+		return v
+	if v is String:
+		var s := String(v)
+		var bb := b.global_transform.basis
+		if s.begins_with("grip"):
+			return b.to_local(b.grip_global(s.begins_with("grip_l")) + bb * Vector3(0, 0.02, -0.035) * k)
+		if s.begins_with("pedal"):
+			return b.to_local(b.pedal_global(s.begins_with("pedal_l")) + bb * Vector3(0, 0.06, -0.03) * k)
+	return null
+
+
+func _play_bike_keys(b: Node3D, keys: Array) -> void:
+	## Рух за ключами з Blender (bike_keys.gd): стегна, нахил, нахил велосипеда, руки й ноги.
+	var k := _bk()
+	var T := 0.0
+	var total: float = keys[keys.size() - 1]["t"]
+	while T < total and is_inside_tree():
+		T = minf(total, T + get_process_delta_time())
+		var i := 0
+		while i < keys.size() - 2 and T > float(keys[i + 1]["t"]):
+			i += 1
+		var a: Dictionary = keys[i]
+		var c: Dictionary = keys[i + 1]
+		var u := clampf((T - float(a["t"])) / maxf(0.001, float(c["t"]) - float(a["t"])), 0.0, 1.0)
+		var sm := u if bool(a.get("lin", false)) else u * u * (3.0 - 2.0 * u)
+		var p0: Vector3 = keys[maxi(i - 1, 0)]["hips"]
+		var p3: Vector3 = keys[mini(i + 2, keys.size() - 1)]["hips"]
+		var hp: Vector3 = (a["hips"] as Vector3).cubic_interpolate(c["hips"], p0, p3, sm)
+		rotation.y = b.global_rotation.y
+		b.set_tilt(lerpf(float(a.get("tilt", 0.0)), float(c.get("tilt", 0.0)), sm))
+		if pose:
+			pose.life = 0.0
+			pose.lean = lerpf(float(a.get("lean", 0.0)), float(c.get("lean", 0.0)), sm)
+			var ik := {}
+			var ia: Dictionary = a.get("ik", {})
+			var ib: Dictionary = c.get("ik", {})
+			for n in ["LeftHand", "RightHand", "LeftFoot", "RightFoot"]:
+				var ea: Array = ia.get(n, [null, 0.0])
+				var eb: Array = ib.get(n, [null, 0.0])
+				var pa = _bpt(b, ea[0], k)
+				var pb = _bpt(b, eb[0], k)
+				if pa == null:
+					pa = pb
+				if pb == null:
+					pb = pa
+				if pa == null:
+					continue
+				ik[n] = [b.to_global((pa as Vector3).lerp(pb, sm)), lerpf(float(ea[1]), float(eb[1]), sm)]
+			pose.ik = ik
+		place_hips(b.to_global(hp))
+		await get_tree().process_frame
+	b.set_tilt(0.0)
+
+
+func _bike_pose(on: bool) -> void:
+	if pose:
+		pose.head_up = BikeKeys.HEAD_UP if on else 0.0
+		pose.grip = 1.0 if on else 0.0
 
 
 func _mount_bike() -> void:
-	## Підходить до велосипеда зліва, бере кермо й сідає на сідло.
+	## Підходить до велосипеда зліва й сідає — той самий рух із Blender, що й у Ніки (під свій зріст).
 	var b := bike
 	var left: Vector3 = b.global_transform.basis.x.normalized()
-	await go(b.global_position + left * 0.55, false, false)
+	await go(b.global_position + left * (0.30 * _bk() + 0.1), false, false)
 	face(b.global_position + b.global_transform.basis.z * 3.0)
 	await wait(0.5)
 	stop()
 	busy = true
 	_hip_h = maxf(0.4, hips_world().y - global_position.y)
-	var h0 := hips_world()
-	var y0 := rotation.y
-	var t := 0.0
-	while t < 1.0:
-		t = minf(1.0, t + get_process_delta_time() / 0.9)
-		var e := t * t * (3.0 - 2.0 * t)
-		rotation.y = lerp_angle(y0, b.rotation.y, e)
-		if pose:
-			pose.life = 0.0
-			pose.lean = 0.5 * e
-			pose.ik = _bike_ik(e)
-		place_hips(h0.lerp(b.to_global(b.seat_local()), e) + Vector3(0, sin(t * PI) * 0.12, 0))
-		await get_tree().process_frame
+	_bike_pose(true)
+	await _play_bike_keys(b, BikeKeys.keys(b.to_local(global_position), false, _bk()))
 	busy = false
 	_on_bike = true
 
 
 func _dismount_bike(park: Transform3D) -> void:
-	## Зупиняється, злазить ліворуч і ставить велосипед на місце.
+	## Злазить ліворуч (той самий рух у зворотному порядку) і ставить велосипед на місце.
 	_on_bike = false
 	busy = true
 	var b := bike
-	var left: Vector3 = b.global_transform.basis.x.normalized()
-	var g := b.global_position + left * 0.55
-	g.y = 0.0
-	var h0 := hips_world()
-	var t := 0.0
-	while t < 1.0:
-		t = minf(1.0, t + get_process_delta_time() / 0.8)
-		var e := t * t * (3.0 - 2.0 * t)
-		if pose:
-			pose.lean = 0.5 * (1.0 - e)
-			pose.ik = _bike_ik(1.0 - e)
-		place_hips(h0.lerp(g + Vector3(0, _hip_h, 0), e) + Vector3(0, sin(t * PI) * 0.1, 0))
-		await get_tree().process_frame
-	global_position = g
+	await _play_bike_keys(b, BikeKeys.keys(Vector3.ZERO, true, _bk()))
+	global_position.y = 0.0
 	if pose:
 		pose.ik = {}
 		pose.lean = 0.0
+	_bike_pose(false)
 	# ставить велосипед рівно на його місце
 	var t0 := b.global_transform
-	t = 0.0
+	var t := 0.0
 	while t < 1.0:
 		t = minf(1.0, t + get_process_delta_time() / 0.6)
 		b.global_transform = t0.interpolate_with(park, t * t * (3.0 - 2.0 * t))
@@ -435,6 +493,7 @@ func _ride_step(delta: float) -> void:
 	rotation.y = b.rotation.y
 	if pose:
 		pose.life = 0.0
-		pose.lean = 0.5
+		pose.lean = BikeKeys.SEAT_LEAN
 		pose.ik = _bike_ik(1.0)
+		_bike_pose(true)
 	place_hips(b.to_global(b.seat_local()))

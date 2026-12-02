@@ -235,7 +235,7 @@ func wheat_job() -> void:
 	await _load_from_combine(cb)
 	Game.state["wheat_n"] = "threshed"
 	_apply_wheat()
-	await tractor.drive_route(_from_nearest(_rev(TO_WHEAT)) + _rev(SOUTH_OUT) + LOOP_IN, 3.2)
+	await tractor.drive_route(_from_nearest(_rev(TO_WHEAT)) + _rev(SOUTH_OUT) + LOOP_IN.slice(0, 3), 3.2)
 	await _tip_into_bunker()
 	Game.state["bunker"] = int(Game.state.get("bunker", 0)) + 1
 	await _unhitch_and_park()
@@ -295,7 +295,7 @@ func mill_job() -> void:
 	var sd: Vector3 = m[2]
 	var bs: float = o.MILL_BIN_SIDE
 	# угору дорогою, розворот на схилі — і носом униз уздовж засіку
-	await tractor.drive_route([Vector3(-166.0, 0, 47.0)] + NORTH_OUT + [c + dv * 34.0, c + dv * 22.0, c + dv * 16.0,
+	await tractor.drive_route(LOOP_IN.slice(2) + [Vector3(-166.0, 0, 47.0)] + NORTH_OUT + [c + dv * 34.0, c + dv * 22.0, c + dv * 16.0,
 		c + dv * 11.0 - sd * 1.0, c + dv * 8.5 + sd * 2.5, c + dv * 10.0 + sd * 5.5, c + dv * 15.0 + sd * bs], 3.0)
 	await tractor.reverse_to(c + sd * bs + dv * (o.MILL_BIN_ALONG + 1.4 + _rear()), atan2(dv.x, dv.z), 1.2)
 	await _dump()
@@ -398,13 +398,22 @@ func _load_from_bunker() -> void:
 	## Підставляє причіп під жолоб бункера й набирає зерна.
 	var o = main.world.outer
 	var sp: Vector3 = o.BUNKER_SPOUT
-	await tractor.drive_route([Vector3(-145.0, 0, 48.6), Vector3(-150.5, 0, 47.4), Vector3(sp.x - _bed(), 0, sp.z)], 2.0)
+	# від навісу — на захід, півколом на північ до проїзду вздовж заднього забору й носом на схід під жолоб
+	await tractor.drive_route([Vector3(-145.0, 0, 48.6), Vector3(-150.5, 0, 47.4), Vector3(-153.5, 0, 44.0), Vector3(-154.0, 0, 39.0),
+		Vector3(-152.0, 0, 35.0), Vector3(-148.0, 0, sp.z), Vector3(sp.x + _bed(), 0, sp.z)], 2.0)
 	say("Набираю зерно з бункера!", 2.0)
 	await wait(0.6)
 	o.bunker_stream.emitting = true
 	await _fill(7.0)
 	o.bunker_stream.emitting = false
 	await wait(0.8)
+	await _back_out_of_bunker()
+
+
+func _back_out_of_bunker() -> void:
+	## З-під бункера — заднім ходом на захід уздовж забору (носом на схід), далі півколом у бік навісу.
+	var o = main.world.outer
+	await tractor.reverse_to(Vector3(-152.0, 0, o.BUNKER_LANE_Z), PI / 2.0, 2.2)
 
 
 func _fill(secs: float) -> void:
@@ -420,8 +429,12 @@ func _tip_into_bunker() -> void:
 	## Заднім ходом — бортом причепа над ґраткою ями біля бункера, піднімає кузов і висипає.
 	var o = main.world.outer
 	var pit: Vector3 = o.BUNKER_PIT
-	await tractor.reverse_to(Vector3(pit.x - 0.5 - _rear(), 0, LANE_Z), -PI / 2.0, 1.2)
+	# трактор їде вперед носом на схід уздовж забору: задній борт причепа — над ґраткою ями (на захід від бункера)
+	await tractor.drive_route([Vector3(-149.0, 0, pit.z), Vector3(pit.x + 0.5 + _rear(), 0, pit.z)], 1.6)
 	await _dump()
+	await _back_out_of_bunker()
+	# півколом по вільному місцю між корівником і навісом — і носом на захід на проїзд до навісу
+	await tractor.drive_route(LOOP_IN.slice(2), 2.6)
 
 
 func _dump() -> void:

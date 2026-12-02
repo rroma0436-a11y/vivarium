@@ -509,13 +509,13 @@ const VOICES := {
 	"grandpa": ["m", 0.8, 0.85], "shepherd": ["m", 0.95, 0.95], "groom": ["m", 0.88, 1.0], "student": ["m", 1.1, 1.05],
 	"kid": ["m", 1.35, 1.15], "robot_kid": ["m", 1.7, 1.2], "beep": ["m", 1.9, 1.25],
 	"granny": ["f", 0.9, 0.88], "girl": ["f", 1.3, 1.05],
-	"verka": ["f", 0.85, 0.9], "vasyl": ["m", 0.9, 1.0], "vakula": ["m", 0.8, 0.95], "sanya": ["m", 1.0, 1.05],
+	"verka": ["f", 0.85, 0.9], "vasyl": ["m", 0.9, 1.0], "vakula": ["m", 0.8, 0.95], "sanya": ["m", 1.0, 1.05], "blacksmith": ["m", 0.72, 0.9],
 	"tymofii": ["m", 0.85, 0.9], "pavlo": ["m", 0.75, 0.85],
 	"motria": ["f", 1.0, 0.92], "zakhar": ["m", 0.82, 0.92],
 	"bz_sausage": ["f", 0.95, 1.0], "bz_tools": ["m", 0.85, 0.95], "bz_sweets": ["f", 1.1, 1.05], "bz_bread": ["f", 1.0, 0.95],
 	"bz_fruit": ["f", 1.25, 1.05],
 	"vl_orysia": ["f", 1.15, 0.92], "vl_stepan": ["m", 0.78, 0.9], "vl_maryana": ["f", 0.95, 1.0], "vl_oksana": ["f", 1.4, 1.1],
-	"vl_andriyko": ["m", 1.6, 1.15], "vl_hanna": ["f", 0.9, 0.9], "vl_yavdokha": ["f", 1.0, 0.95], "vl_levko": ["m", 0.9, 1.0], "vl_opanas": ["m", 0.72, 0.85],
+	"vl_andriyko": ["m", 1.6, 1.15], "vl_lesya": ["f", 1.25, 1.0], "vl_hanna": ["f", 0.9, 0.9], "vl_yavdokha": ["f", 1.0, 0.95], "vl_levko": ["m", 0.9, 1.0], "vl_opanas": ["m", 0.72, 0.85],
 	"timko": ["m", 1.3, 1.1], "stopa": ["m", 1.2, 1.05], "karli": ["f", 1.3, 1.05],
 }
 const VOICE_NEAR := 25.0                 # далі від камери — не чути

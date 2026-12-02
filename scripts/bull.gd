@@ -26,11 +26,14 @@ var mode := "free"          # free, to_shed, inside, to_pasture, hitched, milkin
 var size_h := 1.55          # висота тварини (для вимені)
 var _a := {}
 const SPEED := 0.55
+const LIFT := {"cow": 0.121, "bull": 0.147, "horse": 0.016}      # на метр зросту: наскільки копита нижчі за землю
 
 
 func setup(at: Vector3, shed_door: Vector3, id := "bull", h := 1.55, past := PASTURE) -> void:
 	door = shed_door
 	kind = id
+	_me = 0.5 if id.begins_with("horse") else 0.45
+	Crowd.add(self, _me)
 	pasture = past
 	home_pasture = past
 	size_h = h
@@ -39,6 +42,7 @@ func setup(at: Vector3, shed_door: Vector3, id := "bull", h := 1.55, past := PAS
 	model = Models.spawn(self, id, h)
 	if model == null:
 		return
+	model.position.y += float(LIFT.get(id, 0.0)) * h        # ноги не в землі (модель вирівняна по кістках, копита нижчі)
 	ap = Models.anim_player(model)
 	if ap:
 		for k in ["idle", "walk", "run", "jump", "graze", "neigh", "drink", "trot"]:
@@ -132,6 +136,10 @@ func _process(delta: float) -> void:
 	var h := Game.hour()
 	var night := (h >= night_from or h < 6.3) and not stay_out
 	if mode == "inside":
+		if visible:
+			_play("idle")                  # стоїть у деннику
+			if bpose:
+				bpose.peck = lerpf(bpose.peck, 0.0, 1.0 - exp(-delta * 2.0))
 		if night:
 			kept_in = false
 		if not night and not kept_in and (not keeper_only or Game.hour() >= 10.0):
@@ -153,10 +161,46 @@ func _process(delta: float) -> void:
 	to.y = 0.0
 	var d := to.length()
 	if d > 0.08:
-		_turn_to(atan2(to.x, to.z), delta)
+		# обходить огорожу, будівлі, дерева, а також людей і інших тварин; крізь паркан ферми — лише крізь ворота
+		var aim := _gate_aim()
+		var da := Vector2(aim.x - position.x, aim.z - position.z).length()
+		if aim != _last_tgt:
+			_last_tgt = aim
+			_best_d = INF
+			_stuck_t = 0.0
+		if da < _best_d - 0.15:
+			_best_d = da
+			_stuck_t = 0.0
+		else:
+			_stuck_t += delta
+			if _stuck_t > 1.0 and d < 1.0:
+				_stuck_t = 0.0
+				_best_d = INF
+				_target = position             # майже дійшов, а далі не пускають (черга) — вважає, що дійшов
+				return
+			if _stuck_t > 1.2 and _ghost <= 0.0:
+				_ghost = 2.5                   # застряг у тисняві — кілька секунд не зважає на живих
+			if _stuck_t > 6.0:
+				_stuck_t = 0.0
+				_best_d = INF
+				_target = position             # ціль недосяжна — вважає, що дійшов
+				return
+		_ghost = maxf(0.0, _ghost - delta)
+		var lst := _avoid_list()
+		var sto := aim - position
+		sto.y = 0.0
+		if not _steer_l.is_empty():
+			var g := Obstacles.steer(position, aim, 0.4, 0.4, _steer_l)
+			sto = g - position
+			sto.y = 0.0
+		if sto.length() < 0.02:
+			sto = to
+		_turn_to(atan2(sto.x, sto.z), delta)
 		var fwd := Vector3(sin(rotation.y), 0, cos(rotation.y))
-		var sp := SPEED * speed_k * clampf(fwd.dot(to / d) + 0.3, 0.2, 1.0)
+		var sp := _base_speed() * speed_k * clampf(fwd.dot(sto.normalized()) + 0.3, 0.2, 1.0)
 		position += fwd * minf(sp * delta, d)
+		if not lst.is_empty():
+			position = Obstacles.push_out(position, _me, 0.4, lst)
 		if not _gait_play(sp):
 			if speed_k > 1.5 and _a.get("run", "") != "":
 				_play("run", 0.9)
@@ -188,8 +232,11 @@ func _process(delta: float) -> void:
 			_target = _path.pop_front()
 			return
 		mode = "inside"
-		visible = false
 		speed_k = 1.0
+		if kind.begins_with("horse") and door_in.length() > 0.1:
+			_enter_stall()                 # кінь стоїть у стайні — видно, коли двері відчинені
+		else:
+			visible = false
 		return
 	if mode == "to_pasture" and _path.size() > 0:
 		_target = _path.pop_front()
@@ -218,7 +265,7 @@ func _process(delta: float) -> void:
 	if r < 0.45:
 		_graze = randf_range(4.0, 9.0)
 	elif r < 0.85 and not stand_still:
-		_target = Vector3(randf_range(pasture.position.x, pasture.end.x), 0, randf_range(pasture.position.y, pasture.end.y))
+		_target = _clear_pt(Vector3(randf_range(pasture.position.x, pasture.end.x), 0, randf_range(pasture.position.y, pasture.end.y)))
 	elif r < 0.95:
 		say(voices[randi() % voices.size()], 2.0)
 		if _a.get("neigh", "") != "":
@@ -283,13 +330,108 @@ func herd(path: Array, end_mode := "free") -> void:
 	_graze = 0.0
 	_busy = 0.0
 	_drink_t = 0.0
-	speed_k = 2.2
+	speed_k = 3.0
 	_path = p
 	_target = _path.pop_front() if not _path.is_empty() else position
 
 
+func _enter_stall() -> void:
+	## Стає всередині стайні мордою до задньої стіни; двоє коней в одній стайні — на різних місцях.
+	var base := door + door_in.normalized() * 4.0 + Vector3(0, 0, -0.7)
+	var spot := base
+	for dz in [-2.6, 2.6, 0.0, -4.0, 4.0]:
+		var p: Vector3 = base + Vector3(0, 0, dz)
+		var free := true
+		for a in Crowd.agents:
+			var n = a[0]
+			if n != self and is_instance_valid(n) and str(n.get("mode")) == "inside" and n.visible and n.position.distance_to(p) < 1.6:
+				free = false
+				break
+		if free:
+			spot = p
+			break
+	position = Vector3(spot.x, 0.0, spot.z)
+	_target = position
+	rotation.y = atan2(door_in.x, door_in.z)
+	_yaw_v = 0.0
+	visible = true
+	_play("idle")
+
+
 func _pasture_point() -> Vector3:
-	return Vector3(randf_range(pasture.position.x, pasture.end.x), 0, randf_range(pasture.position.y, pasture.end.y))
+	return _clear_pt(Vector3(randf_range(pasture.position.x, pasture.end.x), 0, randf_range(pasture.position.y, pasture.end.y)))
+
+
+# ------------------------------------------------------------------ обхід перешкод і інших живих
+const _ME_HORSE := 0.55
+var _me := 0.55                         # «товщина» тварини для обходу
+var _ghost := 0.0                       # >0: не зважає на людей і тварин (щойно застряг)
+var _stuck_t := 0.0
+var _best_d := INF
+var _last_tgt := Vector3.INF
+var _loc: Array = []
+var _loc_big: Array = []
+var _loc_at := Vector3(1e9, 0, 1e9)
+var _loc_ver := -1
+
+
+func crowd_active() -> bool:
+	## Для інших: чи цю тварину слід обходити (запряжену, що доїться чи в сараї — ні).
+	return visible and mode != "hitched" and mode != "milking" and mode != "inside"
+
+
+func _local_static() -> Array:
+	if position.distance_to(_loc_at) > 4.0 or Crowd.version != _loc_ver:
+		var src: Array = Crowd.animal_static()
+		_loc_at = position
+		_loc_ver = Crowd.version
+		_loc = Crowd.within(src, position, 16.0)
+		_loc_big = _loc.filter(func(it): return float(it[1]) >= 0.8)
+	return _loc
+
+
+# ворота паркану ферми (world_outer.gd: FARM_GATE_X, z = 28 і 83): зблизька тварина цілиться точно в середину воріт
+const GATES := [Vector3(-171.5, 0, 28.0), Vector3(-171.5, 0, 83.0)]
+
+
+func _gate_aim() -> Vector3:
+	## Куди цілитись: якщо шлях до цілі перетинає паркан ферми поруч із воротами — спершу в середину воріт.
+	if mode != "herded" and mode != "to_shed" and mode != "to_pasture" and mode != "free":
+		return _target
+	for g in GATES:
+		if absf(position.z - g.z) < 6.0 and absf(position.x - g.x) < 12.0 and (position.z - g.z) * (_target.z - g.z) < 0.0:
+			if absf(position.z - g.z) < 0.3:
+				return _target                   # уже в воротах
+			return Vector3(g.x, 0, g.z)
+	return _target
+
+
+var _steer_l: Array = []                # що обходимо заздалегідь: великі речі й живі (дрібне — лише виштовхує)
+
+
+func _avoid_list() -> Array:
+	var st: Array = _local_static()
+	var big: Array = _loc_big
+	if mode == "to_shed" or mode == "to_pasture" or mode == "herded":
+		if position.distance_to(door) < 7.0 or (back_door != Vector3.ZERO and position.distance_to(back_door) < 7.0):
+			st = []                      # біля дверей сараю — стіни не заважають заходити й виходити
+			big = []
+	var dyn: Array = []
+	if _ghost <= 0.0:
+		dyn = Crowd.near(self, 8.0)
+	dyn = dyn + Crowd.hero_circle(self, 8.0, 0.55)     # Ніку обходять завжди; запас — на довге тіло коня й корови
+	_steer_l = big + dyn
+	if dyn.is_empty():
+		return st
+	return st + dyn
+
+
+func _clear_pt(p: Vector3) -> Vector3:
+	## Точка не всередині перешкоди (паркану, стогу, будівлі).
+	var st: Array = Crowd.within(Crowd.animal_static(), p, 6.0)
+	if st.is_empty():
+		return p
+	return Obstacles.push_out(p, _me, 0.4, st)
 
 
 func _go_out(final: Vector3) -> void:
@@ -443,13 +585,20 @@ func _hreins_draw() -> void:
 		var hand := Vector3.INF
 		if rein_to and is_instance_valid(rein_to) and rein_to.has_method("rein_global"):
 			hand = rein_to.rein_global(s == 0)
+		if rein_to and is_instance_valid(rein_to) and rein_to.has_method("trace_global"):
+			# посторонки: від кільця хомута просто до воза (оглобель немає)
+			var hook: Vector3 = rein_to.trace_global(s == 0)
+			if hook != Vector3.INF:
+				var hk := to_local(hook)
+				_rein_seg(im, ring, hk, 0.04, 0.02, false)
+				_rein_seg(im, ring, hk, 0.04, 0.02, true)
 		var end := to_local(hand) if hand != Vector3.INF else to_local((_hrein_pts[s + 4] as Node3D).global_position)
 		_rein_seg(im, bit, ring, 0.03)
 		_rein_seg(im, ring, end, 0.04 + 0.05 * ring.distance_to(end))
 	im.surface_end()
 
 
-func _rein_seg(im: ImmediateMesh, a: Vector3, b: Vector3, sag: float) -> void:
+func _rein_seg(im: ImmediateMesh, a: Vector3, b: Vector3, sag: float, w := 0.012, vert := false) -> void:
 	## Ремінь від a до b, що м'яко провисає (крива через середину, опущену на sag).
 	var mid := (a + b) * 0.5 + Vector3(0, -sag, 0)
 	var prev := a
@@ -458,7 +607,9 @@ func _rein_seg(im: ImmediateMesh, a: Vector3, b: Vector3, sag: float) -> void:
 		var t := float(i) / n
 		var p := a.lerp(mid, t).lerp(mid.lerp(b, t), t)
 		var side := (p - prev).cross(Vector3.UP)
-		side = side.normalized() * 0.012 if side.length() > 0.0001 else Vector3(0.012, 0, 0)
+		side = side.normalized() * w if side.length() > 0.0001 else Vector3(w, 0, 0)
+		if vert:
+			side = Vector3.UP * w
 		im.surface_add_vertex(prev - side)
 		im.surface_add_vertex(prev + side)
 		im.surface_add_vertex(p + side)
@@ -530,6 +681,14 @@ func park() -> void:
 	_path = []
 	hitch_move(rotation.y, 0.0, 0.0)
 	say("Пфррр… Почекаю тут!", 2.0)
+
+
+func hitch_turn(want: float, dt: float, rate := 1.6) -> float:
+	## Плавно повертає коня до напряму want (не швидше за rate рад/с). Повертає 0..1: наскільки він уже дивиться
+	## куди треба (поки розвертається — майже не йде вперед, тож не кружляє на місці).
+	var diff := angle_difference(rotation.y, want)
+	rotation.y = wrapf(rotation.y + clampf(diff, -rate * dt, rate * dt), -PI, PI)
+	return clampf(1.0 - absf(angle_difference(rotation.y, want)) / 0.9, 0.0, 1.0)
 
 
 func hitch_move(heading: float, sp: float, dt: float) -> void:
@@ -810,10 +969,19 @@ func _turn_to(want: float, delta: float, max_rate := 1.1) -> void:
 	rotation.y = wrapf(rotation.y + _yaw_v * delta, -PI, PI)
 
 
+func _base_speed() -> float:
+	## Кінь іде з природною швидкістю кроку (ноги крутяться в нормальному темпі, а не вдвічі повільніше); корови — як було.
+	if kind.begins_with("horse"):
+		if _nat.is_empty():
+			_set_nat()
+		return maxf(SPEED, float(_nat.get("walk", 0.0)) * 0.92)
+	return SPEED
+
+
 func _gait_play(sp: float) -> bool:
 	## Крок → рись → галоп за швидкістю; анімація крутиться саме так швидко, щоб копита на землі стояли, а не ковзали.
 	if _nat.is_empty():
-		_measure_gaits()
+		_set_nat()
 	var list: Array = []
 	for k in ["walk", "trot", "run"]:
 		if float(_nat.get(k, 0.0)) > 0.05:
@@ -830,6 +998,30 @@ func _gait_play(sp: float) -> bool:
 	_gait_cur = list[i]
 	_play(_gait_cur, clampf(sp / float(_nat[_gait_cur]), 0.3, 4.0))
 	return true
+
+
+# Швидкість, яку «проходять» ноги в анімації кроку/рисі/галопу (м/с при зрості тварини ref), виміряно по самих моделях.
+# Рух тварини підлаштовується під неї: ноги крутяться рівно стільки, скільки тіло їде, — без ковзання й бігу на місці.
+const NAT := {
+	"cow": [1.4, {"walk": 1.3, "run": 4.6}],
+	"bull": [1.55, {"walk": 1.3, "run": 5.0}],
+	"horse": [1.75, {"walk": 1.1}],
+	"horse2": [1.75, {"walk": 1.3, "trot": 3.0, "run": 7.0}],
+	"horse3": [1.75, {"walk": 1.3, "trot": 3.0, "run": 7.0}],
+	"horse4": [1.75, {"walk": 1.3, "trot": 3.0, "run": 7.0}],
+}
+
+
+func _set_nat() -> void:
+	if not NAT.has(kind):
+		_measure_gaits()
+		return
+	var e: Array = NAT[kind]
+	var k := size_h / float(e[0])
+	_nat["measured"] = 1.0
+	var g: Dictionary = e[1]
+	for n in g:
+		_nat[n] = float(g[n]) * k
 
 
 func _measure_gaits() -> void:

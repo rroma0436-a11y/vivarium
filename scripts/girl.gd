@@ -3,6 +3,8 @@ extends "res://scripts/npc.gd"
 ## перед обідом ходить на базар, по обіді — у гості до дідуся Петра (через ворота ферми),
 ## увечері повертається додому й до ранку її не видно (спить).
 
+const BikeKeys := preload("res://scripts/bike_keys.gd")
+
 var riding := false                    # (сумісність: на літаку не літає)
 var _met := false
 var _visit_day := -1
@@ -39,6 +41,7 @@ func setup_girl(_unused = null) -> void:
 		[], "girl")
 	bounds = OUT
 	extra_obs = Obstacles.outer
+	Crowd.hero = self
 	walk_speed = 0.95
 	run_speed = 2.2
 	if main.hero != "girl":
@@ -1407,11 +1410,13 @@ func _kpt(t: Node3D, v) -> Variant:
 	if v is String:
 		var s := String(v)
 		if s.begins_with("grip"):
-			return t.to_local(t.grip_global(s == "grip_l"))
+			var go: Vector3 = (t.global_transform.basis * Vector3(0, 0.02, -0.035)) if s.ends_with("2") else Vector3.ZERO
+			return t.to_local(t.grip_global(s.begins_with("grip_l")) + go)
 		if s.begins_with("wheel"):
 			return t.to_local(t.grip_global(s == "wheel_l"))
 		if s.begins_with("pedal"):
-			return t.to_local(t.pedal_global(s == "pedal_l"))
+			var po: Vector3 = (t.global_transform.basis * Vector3(0, 0.06, -0.03)) if s.ends_with("2") else Vector3.ZERO
+			return t.to_local(t.pedal_global(s.begins_with("pedal_l")) + po)
 		if s == "door_h" and t.has_method("door_handle_global"):
 			return t.to_local(t.door_handle_global())
 	return null
@@ -1438,7 +1443,7 @@ func _play_keys(t: Node3D, keys: Array) -> void:
 		var a: Dictionary = keys[i]
 		var b: Dictionary = keys[i + 1]
 		var u := clampf((T - float(a["t"])) / maxf(0.001, float(b["t"]) - float(a["t"])), 0.0, 1.0)
-		var sm := u * u * (3.0 - 2.0 * u)
+		var sm := u if bool(a.get("lin", false)) else u * u * (3.0 - 2.0 * u)
 		var an: String = a.get("anim", "")
 		if an != "" and current != an:
 			play(an, float(a.get("anim_speed", 1.0)))
@@ -1602,43 +1607,11 @@ func mount_bike(b: Node3D) -> void:
 	## стає над рамою, вирівнює велосипед, ставить праву ногу на педаль, відштовхується
 	## лівою, сідає на сідло й ставить ліву ногу на другу педаль.
 	_ride_prep(b, "bike")
+	if pose:
+		pose.head_up = BikeKeys.HEAD_UP
+		pose.grip = 1.0
 	var G := b.to_local(global_position)
-	var hs := 0.69
-	var ank := 0.1
-	var hands := {"LeftHand": ["grip_l", 1.0], "RightHand": ["grip_r", 1.0]}
-	var keys := [
-		{"t": 0.0, "hips": Vector3(G.x, hs, G.z), "yaw": 0.0,
-			"ik": {"LeftFoot": [Vector3(G.x + 0.06, ank, G.z), 1.0], "RightFoot": [Vector3(G.x - 0.06, ank, G.z), 1.0]}},
-		# стала зліва, біля сідла
-		{"t": 0.45, "hips": Vector3(0.36, hs, -0.08), "yaw": 0.0,
-			"ik": {"LeftFoot": [Vector3(0.42, ank, -0.03), 1.0], "RightFoot": [Vector3(0.3, ank, -0.13), 1.0]}},
-		# бере кермо обома руками
-		{"t": 0.95, "hips": Vector3(0.34, hs - 0.02, -0.05), "yaw": 0.0, "lean": 0.3,
-			"ik": {"LeftFoot": [Vector3(0.42, ank, -0.03), 1.0], "RightFoot": [Vector3(0.3, ank, -0.13), 1.0]}.merged(hands)},
-		# нахиляє велосипед до себе, вага — на ліву ногу
-		{"t": 1.35, "hips": Vector3(0.32, hs - 0.04, -0.06), "yaw": 0.0, "lean": 0.38, "tilt": 0.24,
-			"ik": {"LeftFoot": [Vector3(0.42, ank, -0.03), 1.0], "RightFoot": [Vector3(0.3, ank, -0.13), 1.0]}.merged(hands)},
-		# відводить праву ногу назад і вгору
-		{"t": 1.8, "hips": Vector3(0.26, hs + 0.01, -0.08), "yaw": 0.0, "lean": 0.55, "tilt": 0.26,
-			"ik": {"LeftFoot": [Vector3(0.42, ank, -0.03), 1.0], "RightFoot": [Vector3(0.2, 0.58, -0.44), 1.0]}.merged(hands)},
-		# перекидає її через сідло
-		{"t": 2.25, "hips": Vector3(0.14, hs, -0.08), "yaw": 0.0, "lean": 0.5, "tilt": 0.2,
-			"ik": {"LeftFoot": [Vector3(0.4, ank, -0.03), 1.0], "RightFoot": [Vector3(-0.08, 0.6, -0.36), 1.0]}.merged(hands)},
-		# права нога — на землю з правого боку, велосипед між ногами
-		{"t": 2.65, "hips": Vector3(0.07, hs - 0.04, -0.06), "yaw": 0.0, "lean": 0.42, "tilt": 0.09,
-			"ik": {"LeftFoot": [Vector3(0.3, ank, -0.03), 1.0], "RightFoot": [Vector3(-0.19, ank, -0.07), 1.0]}.merged(hands)},
-		# вирівнює велосипед і підступає лівою ближче
-		{"t": 3.05, "hips": Vector3(0.0, hs - 0.03, -0.05), "yaw": 0.0, "lean": 0.4,
-			"ik": {"LeftFoot": [Vector3(0.18, ank, -0.04), 1.0], "RightFoot": [Vector3(-0.18, ank, -0.07), 1.0]}.merged(hands)},
-		# права нога — на педаль
-		{"t": 3.5, "hips": Vector3(0.0, hs - 0.02, -0.08), "yaw": 0.0, "lean": 0.45,
-			"ik": {"LeftFoot": [Vector3(0.18, ank, -0.04), 1.0], "RightFoot": ["pedal_r", 1.0]}.merged(hands)},
-		# відштовхується лівою й сідає на сідло
-		{"t": 3.95, "hips": b.SEAT_HIPS + Vector3(0, 0.02, 0), "yaw": 0.0, "lean": 0.55,
-			"ik": {"LeftFoot": [Vector3(0.17, ank + 0.02, -0.1), 1.0], "RightFoot": ["pedal_r", 1.0]}.merged(hands)},
-		# ліва нога — на другу педаль
-		{"t": 4.35, "hips": b.SEAT_HIPS, "yaw": 0.0, "lean": 0.6, "ik": _bike_ik()},
-	]
+	var keys: Array = BikeKeys.keys(G, false)
 	await _play_keys(b, keys)
 	if _keys_abort:
 		return
@@ -1652,34 +1625,7 @@ func dismount_bike() -> void:
 	## вирівнює велосипед і лише тоді відпускає кермо.
 	var b := mount
 	mounting = true
-	var hs := 0.69
-	var ank := 0.1
-	var hands := {"LeftHand": ["grip_l", 1.0], "RightHand": ["grip_r", 1.0]}
-	var keys := [
-		{"t": 0.0, "hips": b.SEAT_HIPS, "yaw": 0.0, "lean": 0.6, "ik": _bike_ik()},
-		# ліва нога — на землю, велосипед трохи хилиться вліво
-		{"t": 0.5, "hips": b.SEAT_HIPS + Vector3(0.02, 0, 0), "yaw": 0.0, "lean": 0.5, "tilt": 0.07,
-			"ik": {"LeftFoot": [Vector3(0.2, ank, -0.06), 1.0], "RightFoot": ["pedal_r", 1.0]}.merged(hands)},
-		# встає з сідла: стоїть над рамою, обидві ноги на землі
-		{"t": 1.0, "hips": Vector3(0.02, hs - 0.03, -0.05), "yaw": 0.0, "lean": 0.4, "tilt": 0.1,
-			"ik": {"LeftFoot": [Vector3(0.2, ank, -0.05), 1.0], "RightFoot": [Vector3(-0.18, ank, -0.07), 1.0]}.merged(hands)},
-		# нахиляє велосипед до себе, вага — на ліву ногу
-		{"t": 1.4, "hips": Vector3(0.1, hs - 0.03, -0.06), "yaw": 0.0, "lean": 0.42, "tilt": 0.22,
-			"ik": {"LeftFoot": [Vector3(0.3, ank, -0.04), 1.0], "RightFoot": [Vector3(-0.19, ank, -0.07), 1.0]}.merged(hands)},
-		# права нога — назад і вгору над сідлом
-		{"t": 1.85, "hips": Vector3(0.18, hs + 0.01, -0.08), "yaw": 0.0, "lean": 0.55, "tilt": 0.26,
-			"ik": {"LeftFoot": [Vector3(0.36, ank, -0.03), 1.0], "RightFoot": [Vector3(-0.06, 0.6, -0.38), 1.0]}.merged(hands)},
-		# переносить її на лівий бік
-		{"t": 2.3, "hips": Vector3(0.28, hs, -0.08), "yaw": 0.0, "lean": 0.48, "tilt": 0.24,
-			"ik": {"LeftFoot": [Vector3(0.42, ank, -0.03), 1.0], "RightFoot": [Vector3(0.22, 0.55, -0.43), 1.0]}.merged(hands)},
-		# права нога — на землю поруч із лівою
-		{"t": 2.7, "hips": Vector3(0.35, hs - 0.02, -0.07), "yaw": 0.0, "lean": 0.3, "tilt": 0.1,
-			"ik": {"LeftFoot": [Vector3(0.42, ank, -0.03), 1.0], "RightFoot": [Vector3(0.3, ank, -0.13), 1.0]}.merged(hands)},
-		# вирівнює велосипед, випрямляється й відпускає кермо
-		{"t": 3.2, "hips": Vector3(0.38, hs, -0.06), "yaw": 0.0, "lean": 0.0,
-			"ik": {"LeftFoot": [Vector3(0.44, ank, -0.03), 1.0], "RightFoot": [Vector3(0.32, ank, -0.12), 1.0],
-				"LeftHand": ["grip_l", 0.0], "RightHand": ["grip_r", 0.0]}},
-	]
+	var keys: Array = BikeKeys.keys(Vector3.ZERO, true)
 	await _play_keys(b, keys)
 	if _keys_abort:
 		return
@@ -1991,6 +1937,95 @@ func mount_car(v: Node3D) -> void:
 	say(["Пристебнулась! Поїхали!", "Тр-р-р, гонки!", "Тримайтесь, їду!"][randi() % 3], 2.0)
 
 
+func mount_jeep(v: Node3D) -> void:
+	## Джип: Ніка підходить до водійського борту (ліворуч, +X), береться за борт, ставить ногу на підніжку,
+	## перелазить через борт, сповзає на сидіння й бере кермо.
+	_ride_prep(v, "car")
+	var G := v.to_local(global_position)
+	var hs := _hips_up()
+	var ank := ANK
+	var S: Vector3 = v.SEAT_HIPS
+	var fl: Vector3 = (v.FEET as Array)[0]
+	var fr: Vector3 = (v.FEET as Array)[1]
+	var C: Vector3 = v.CLIMB_FROM
+	var R: Vector3 = v.RIM
+	var yi := -PI / 2.0
+	var hands := {"LeftHand": ["wheel_l", 1.0], "RightHand": ["wheel_r", 1.0]}
+	var rim_f := Vector3(R.x, R.y, R.z + 0.12)
+	var rim_b := Vector3(R.x, R.y, R.z - 0.18)
+	var keys := [
+		{"t": 0.0, "hips": Vector3(G.x, hs, G.z), "yaw": yi, "anim": "walk", "anim_speed": 0.9,
+			"ik": {"LeftFoot": [Vector3(G.x, ank, G.z + 0.07), 0.0], "RightFoot": [Vector3(G.x, ank, G.z - 0.07), 0.0]}},
+		# підійшла впритул до борту й стала обличчям до джипа
+		{"t": 0.45, "hips": Vector3(C.x, hs, C.z), "yaw": yi, "lean": 0.0, "anim": "idle",
+			"ik": {"LeftFoot": [Vector3(C.x, ank, C.z + 0.07), 1.0], "RightFoot": [Vector3(C.x, ank, C.z - 0.07), 1.0]}},
+		# хапається руками за борт
+		{"t": 1.0, "hips": Vector3(C.x - 0.06, hs + 0.02, C.z), "yaw": yi, "lean": 0.25,
+			"ik": {"LeftFoot": [Vector3(C.x, ank, C.z + 0.07), 1.0], "RightFoot": [Vector3(C.x, ank, C.z - 0.07), 1.0],
+				"LeftHand": [rim_f, 1.0], "RightHand": [rim_b, 1.0]}},
+		# підтягується: ліва нога — на підніжку під бортом
+		{"t": 1.6, "hips": Vector3(R.x + 0.2, 0.72, C.z - 0.04), "yaw": yi, "lean": 0.4,
+			"ik": {"LeftFoot": [Vector3(R.x + 0.06, 0.42, C.z + 0.08), 1.0], "RightFoot": [Vector3(C.x, ank + 0.02, C.z - 0.07), 1.0],
+				"LeftHand": [rim_f, 1.0], "RightHand": [rim_b, 1.0]}},
+		# сідає на борт, ногу закидає всередину
+		{"t": 2.2, "hips": Vector3(R.x - 0.02, 1.02, -0.22), "yaw": yi * 0.5, "lean": 0.3,
+			"ik": {"LeftFoot": [Vector3(0.34, 0.95, -0.08), 1.0], "RightFoot": [Vector3(R.x + 0.1, 0.5, C.z - 0.05), 1.0],
+				"LeftHand": [rim_f, 0.8], "RightHand": ["wheel_r", 0.6]}},
+		# сповзає в кабіну, повертається вперед
+		{"t": 2.8, "hips": Vector3(S.x + 0.06, 1.0, S.z + 0.04), "yaw": 0.0, "lean": 0.15,
+			"ik": {"LeftFoot": [fl, 1.0], "RightFoot": [fr, 1.0]}.merged(hands)},
+		{"t": 3.3, "hips": S, "yaw": 0.0, "lean": 0.12,
+			"ik": {"LeftFoot": [fl, 1.0], "RightFoot": [fr, 1.0]}.merged(hands)},
+	]
+	var sit_later := func():
+		await get_tree().create_timer(1.9).timeout
+		if mounting and mount == v and pose and not _keys_abort:
+			create_tween().tween_property(pose, "sit", 1.0, 0.6)
+	sit_later.call()
+	await _play_keys(v, keys)
+	if _keys_abort:
+		return
+	mounting = false
+	say(["Пристебнулась! Поїхали!", "Тр-р-р, джип заведений!", "Їду куди захочу!"][randi() % 3], 2.0)
+
+
+func dismount_jeep() -> void:
+	## Злазить з джипа тим самим шляхом навпаки: з сидіння на борт, з борту — на землю ліворуч.
+	var v := mount
+	mounting = true
+	if pose:
+		create_tween().tween_property(pose, "sit", 0.0, 0.5)
+	var hs := _hips_up()
+	var ank := ANK
+	var S: Vector3 = v.SEAT_HIPS
+	var fl: Vector3 = (v.FEET as Array)[0]
+	var fr: Vector3 = (v.FEET as Array)[1]
+	var C: Vector3 = v.CLIMB_FROM
+	var R: Vector3 = v.RIM
+	var yi := -PI / 2.0
+	var hands := {"LeftHand": ["wheel_l", 1.0], "RightHand": ["wheel_r", 1.0]}
+	var rim_f := Vector3(R.x, R.y, R.z + 0.12)
+	var rim_b := Vector3(R.x, R.y, R.z - 0.18)
+	var keys := [
+		{"t": 0.0, "hips": S, "yaw": 0.0, "lean": 0.12, "ik": {"LeftFoot": [fl, 1.0], "RightFoot": [fr, 1.0]}.merged(hands)},
+		{"t": 0.6, "hips": Vector3(S.x + 0.08, 1.0, S.z + 0.04), "yaw": yi * 0.5, "lean": 0.2,
+			"ik": {"LeftFoot": [fl, 1.0], "RightFoot": [fr, 1.0], "LeftHand": [rim_f, 0.8], "RightHand": [rim_b, 0.8]}},
+		{"t": 1.2, "hips": Vector3(R.x - 0.02, 1.02, -0.22), "yaw": yi * 0.7, "lean": 0.3,
+			"ik": {"LeftFoot": [Vector3(R.x + 0.06, 0.42, C.z + 0.08), 1.0], "RightFoot": [Vector3(0.34, 0.95, -0.08), 1.0],
+				"LeftHand": [rim_f, 1.0], "RightHand": [rim_b, 1.0]}},
+		{"t": 1.8, "hips": Vector3(R.x + 0.2, 0.72, C.z - 0.04), "yaw": yi, "lean": 0.35,
+			"ik": {"LeftFoot": [Vector3(C.x, ank, C.z + 0.07), 1.0], "RightFoot": [Vector3(R.x + 0.1, 0.5, C.z - 0.05), 1.0],
+				"LeftHand": [rim_f, 1.0], "RightHand": [rim_b, 1.0]}},
+		{"t": 2.4, "hips": Vector3(C.x, hs, C.z), "yaw": yi, "lean": 0.0,
+			"ik": {"LeftFoot": [Vector3(C.x, ank, C.z + 0.07), 1.0], "RightFoot": [Vector3(C.x, ank, C.z - 0.07), 1.0]}},
+	]
+	await _play_keys(v, keys)
+	if _keys_abort:
+		return
+	play("idle")
+	_mount_done()
+
+
 func dismount_cab() -> void:
 	var v := mount
 	mounting = true
@@ -2293,13 +2328,15 @@ func ride_step(delta: float, v: float) -> void:
 	elif mount_kind == "bike":
 		if pose:
 			pose.life = 0.0
-			pose.lean = 0.6
+			pose.lean = BikeKeys.SEAT_LEAN
+			pose.head_up = BikeKeys.HEAD_UP
+			pose.grip = 1.0
 			var bb := mount.global_transform.basis
 			pose.ik = {"LeftHand": [mount.grip_global(true) + bb * Vector3(0, 0.02, -0.035), 1.0],
 				"RightHand": [mount.grip_global(false) + bb * Vector3(0, 0.02, -0.035), 1.0],
 				"LeftFoot": [mount.pedal_global(true) + bb * Vector3(0, 0.06, -0.03), 1.0],
 				"RightFoot": [mount.pedal_global(false) + bb * Vector3(0, 0.06, -0.03), 1.0]}
-		place_hips(mount.to_global(mount.SEAT_HIPS))
+		place_hips(mount.to_global(mount.seat_local()))
 	else:
 		var f := horse_f
 		var k := clampf(v / 2.0, 0.0, 1.0)
@@ -2315,6 +2352,8 @@ func ride_step(delta: float, v: float) -> void:
 func _mount_done() -> void:
 	if pose:
 		pose.ik = {}
+		pose.head_up = 0.0
+		pose.grip = 0.0
 		pose.lean = 0.0
 		pose.sit = 0.0
 	if model:

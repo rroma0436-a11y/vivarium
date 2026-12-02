@@ -39,6 +39,14 @@ var _ph := 0.0
 var _ph2 := 0.0
 var _nz := 0.0
 var _wall_said := false
+var cabin := false:                     # вид з кабіни: двигуна майже не чути, рама лобового скла прихована
+	set(v):
+		cabin = v
+		if _frame:
+			_frame.visible = not v
+var _frame: Node3D
+var _pitch_t := 0.0                     # бажаний нахил носом (рад): + униз
+var _roll_t := 0.0                      # бажаний крен (рад): + управо
 
 
 func hb(bx: float, by: float, bz: float) -> Vector3:
@@ -70,6 +78,14 @@ func setup() -> bool:
 	if _main == null or _tail == null or not _doors.has("Door_Pilot"):
 		push_warning("helicopter.glb: немає опорних вузлів")
 		return false
+	_frame = model.find_child("CanopyFrame", true, false) as Node3D
+	var ck := model.find_child("Cockpit", true, false) as Node3D
+	if ck:
+		# менша й нижча приладова панель — краще видно землю з кабіни (масштаб відносно точки перед пілотом, система glTF)
+		var piv := Vector3(0.0, -0.69, -1.5)
+		var sc := Vector3(0.85, 0.5, 0.75)
+		ck.scale = sc
+		ck.position = piv * (Vector3.ONE - sc)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).visibility_range_end = 300.0
 	eye = Node3D.new()
@@ -220,6 +236,8 @@ func _process(delta: float) -> void:
 		speed = move_toward(speed, 0.0, delta * 6.0)
 		vy = 0.0
 		yaw_rate = 0.0
+		_pitch_t = 0.0
+		_roll_t = 0.0
 		_settle(delta)
 
 
@@ -271,14 +289,17 @@ func _fly(delta: float) -> void:
 		autoland = false
 		engine_on = false
 		solid(true)
+	var air := alt > 0.4 and spooled
+	_pitch_t = clampf(j.y, -1.0, 1.0) * (0.2 if j.y > 0.0 else 0.14) if air else 0.0
+	_roll_t = clampf(j.x, -1.0, 1.0) * 0.3 if air else 0.0
 	_settle(delta)
 
 
 func _settle(delta: float) -> void:
-	## Нахил корпуса: уперед — носом вниз, у повороті — крен, угору — трохи носом догори.
-	var k := 1.0 - exp(-delta * 3.0)
-	tilt.rotation.x = lerpf(tilt.rotation.x, clampf(speed / MAX_FWD * 0.2 - vy * 0.01, -0.1, 0.22), k)
-	tilt.rotation.z = lerpf(tilt.rotation.z, clampf(yaw_rate * speed / MAX_FWD * 0.5, -0.25, 0.25), k)
+	## Нахил корпуса за джойстиком: уперед — носом униз, назад — носом угору, вправо/вліво — крен у той самий бік.
+	var k := 1.0 - exp(-delta * 4.0)
+	tilt.rotation.x = lerpf(tilt.rotation.x, _pitch_t, k)
+	tilt.rotation.z = lerpf(tilt.rotation.z, _roll_t, k)
 
 
 # ------------------------------------------------------------------ звук: «вуп-вуп-вуп» лопатей
@@ -289,9 +310,9 @@ func _make_engine_sound() -> void:
 	_engine = AudioStreamPlayer3D.new()
 	_engine.stream = g
 	_engine.bus = "SFX"
-	_engine.unit_size = 12.0
-	_engine.max_distance = 110.0
-	_engine.volume_db = -13.0
+	_engine.unit_size = 25.0
+	_engine.max_distance = 220.0
+	_engine.volume_db = -4.0
 	add_child(_engine)
 
 
@@ -299,6 +320,7 @@ func _engine_step(_delta: float) -> void:
 	if _engine == null:
 		return
 	var on := rotor_k > 0.02
+	_engine.volume_db = lerpf(_engine.volume_db, -38.0 if cabin else -4.0, 1.0 - exp(-_delta * 6.0))
 	if on and not _engine.playing:
 		_engine.play()
 		_gen = _engine.get_stream_playback()

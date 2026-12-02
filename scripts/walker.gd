@@ -402,6 +402,7 @@ func say(text: String, secs := 3.0) -> void:
 
 func _physics_step(delta: float) -> void:
 	## Викликати з _process нащадка.
+	_crowd_ghost = maxf(0.0, _crowd_ghost - delta)
 	var gp0 := global_position
 	if absf(gp0.z - 102.0) < 9.0 and absf(gp0.x) < 2.2 and gp0.y > -0.05 and gp0.y < 0.7:
 		global_position.y = Util.bridge_y(gp0)
@@ -446,6 +447,8 @@ func _physics_step(delta: float) -> void:
 			_stuck_t = 0.0
 		else:
 			_stuck_t += delta
+			if _stuck_t > 0.9 and crowd_r > 0.0 and _crowd_ghost <= 0.0:
+				_crowd_ghost = 2.0
 		if _stuck_t > 1.6 and _escapes < 2 and d > v:
 			_escapes += 1
 			_stuck_t = 0.0
@@ -479,7 +482,18 @@ func _physics_step(delta: float) -> void:
 var extra_obs: Array = []        # додаткові перешкоди лише для цього персонажа (напр. дракон для дівчинки)
 
 
+var crowd_r := 0.0               # >0: бере участь в обході рухомих (працівники ферми): інші обходять його, він — інших
+var _crowd_ghost := 0.0          # >0: щойно застряг у тисняві — кілька секунд не зважає на інших
+
+
 func _obs() -> Array:
+	var ghost := _crowd_ghost > 0.0
+	var dyn: Array = []
+	if crowd_r > 0.0 and not ghost:
+		dyn = Crowd.near(self, 8.0)
+	dyn = dyn + Crowd.hero_circle(self)           # головного героя всі обходять завжди (навіть коли застрягли — він сам відійде)
+	if not dyn.is_empty():
+		return Obstacles.items + extra_obs + dyn
 	if extra_obs.is_empty():
 		return []
 	return Obstacles.items + extra_obs

@@ -1,7 +1,8 @@
 extends Node3D
 ## Віз, який тягне кінь. Стоїть біля стайні. Коли кінь запряжений, віз їде за ним (оглобля до коня).
 ## На возі сидить дідусь (grandpa.gd: on_tractor = цей вузол), а гравець кермує конем джойстиком.
-## Модель (tripo) має оглобельний кінець у бік −Z; SHAFT_YAW повертає модель оглоблею до +Z вузла.
+## Оглобель-«дрючків» у воза немає: упряж чіпляється до воза посторонками (малює кінь, bull.gd → trace_global).
+## Модель (tripo) має передок у бік −Z; SHAFT_YAW повертає модель оглоблею до +Z вузла.
 ## Якщо віз стоїть оглоблями від коня — змініть SHAFT_YAW на 0.0.
 
 const LENGTH := 3.05                     # довжина воза разом з оглоблями
@@ -22,6 +23,7 @@ var front: Node3D                        # передок: оглоблі, пе�
 var _pz := 0.0                           # де шворінь (передня вісь), z у системі воза
 var _rz := 0.0                           # задня вісь, z у системі воза
 const MAX_STEER := 1.1                   # найбільший кут передка відносно воза
+var _hooks: Array = []                   # гачки для посторонків (у системі передка)
 var harness_parts: Array = []            # упряж (хомут із дугою) лежить на возі, поки кінь не запряжений
 const HARNESS_AT := Vector3(0, 0.86, -0.35)
 const REIN_HANDS := [Vector3(0.15, 1.0, 0.66), Vector3(-0.15, 1.0, 0.66)]   # руки візника з віжками (Л, П), у системі воза
@@ -81,10 +83,18 @@ func _cut_front() -> void:
 	front.position = to_local(mi.to_global(Vector3(0, -0.083, -0.054)))
 	_pz = front.position.z
 	_rz = to_local(mi.to_global(Vector3(0, -0.033, 0.312))).z
-	for box in [AABB(Vector3(-0.2, -0.2, -0.178), Vector3(0.4, 0.188, 0.178)), AABB(Vector3(-0.2, -0.06, -0.52), Vector3(0.4, 0.09, 0.342))]:
-		var part := Models.cut(model, box, 100.0, mi)
-		if part:
-			part.reparent(front, true)
+	# передня вісь (разом із колесами) — на шворні
+	var axle := Models.cut(model, AABB(Vector3(-0.2, -0.2, -0.178), Vector3(0.4, 0.188, 0.178)), 100.0, mi)
+	if axle:
+		axle.reparent(front, true)
+	# дві оглобельні жердини — геть
+	var poles := Models.cut(model, AABB(Vector3(-0.25, -0.12, -0.62), Vector3(0.5, 0.3, 0.445)), 100.0, mi)
+	if poles:
+		poles.queue_free()
+	# куди чіпляються посторонки: там, де раніше починалися оглобельні жердини
+	_hooks.clear()
+	for sx in [1.0, -1.0]:
+		_hooks.append(front.to_local(mi.to_global(Vector3(sx * 0.115, -0.01, -0.2))))
 	for w in wheels:
 		if w[2]:
 			(w[0] as Node3D).reparent(front, true)
@@ -144,6 +154,15 @@ func rein_global(left: bool) -> Vector3:
 	if model:
 		p.y += model.position.y
 	return p
+
+
+func trace_global(left: bool) -> Vector3:
+	## Де до воза чіпляється посторонок (Л/П); INF — поки віз не запряжений.
+	if not hitched or front == null or _hooks.size() < 2:
+		return Vector3.INF
+	var a: Vector3 = _hooks[0]
+	var b: Vector3 = _hooks[1]
+	return front.to_global(a if (a.x > b.x) == left else b)
 
 
 func harness_now() -> void:
@@ -292,10 +311,16 @@ func _horse_to(p: Vector3, v: float, reach: float, steer_around := true) -> void
 		var d := to.length()
 		if (p - hp).length() < reach:
 			break
-		var hd := lerp_angle(h.rotation.y, atan2(to.x, to.z), 1.0 - exp(-dt * 2.2))
-		var sp := minf(v, maxf(0.5, d * 1.2))
-		speed = move_toward(speed, sp, dt * 1.5)
-		h.hitch_move(hd, speed, dt)
+		if d < 0.4:
+			# проміжна точка вже під носом — іти на справжню ціль (інакше кінь крутиться навколо неї дзиґою)
+			to = p - hp
+			to.y = 0.0
+			d = to.length()
+		# повертається з обмеженою швидкістю, а вперед іде, лише коли дивиться в бік цілі
+		var k: float = h.hitch_turn(atan2(to.x, to.z), dt)
+		var sp := minf(v, maxf(0.3, d * 1.2))
+		speed = move_toward(speed, sp * k, dt * 1.5)
+		h.hitch_move(h.rotation.y, speed, dt)
 		Vehicles.avoid_people(h)
 		await get_tree().process_frame
 	speed = 0.0

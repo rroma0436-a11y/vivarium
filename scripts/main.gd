@@ -22,6 +22,7 @@ var tractor
 var trailer                             # причіп-самоскид до трактора (trailer.gd)
 var sanya                               # тракторист Саня (sanya.gd)
 var vasyl                               # комбайнер Василь (vasyl.gd)
+var blacksmith                          # коваль Гнат (blacksmith.gd)
 var orchard
 var forest
 var hit_area: Node
@@ -140,8 +141,16 @@ func _ready() -> void:
 					a.append(seeds.SPOTS[i])
 		return a
 	hud.map_tapped.connect(func(p: Vector3):
-		if _ctl_girl:
-			_girl_goal = p
+		if _ctl_girl and girl:
+			# поки що: Ніка одразу опиняється там, де торкнулись мапи
+			if riding or (_mount_kind == "heli" and _mount_state == "ride"):
+				hud.toast("Спершу приземлись і злізь", 2.5)
+				return
+			if _mount_state == "ride":
+				dismount()
+			_girl_goal = Vector3.INF
+			_goal_route.clear()
+			_nika_put(Vector3(p.x, Util.bridge_y(p), p.z), girl.rotation.y)
 			return
 		if Game.state["location"] == "yard":
 			audio.play("click", -6.0)
@@ -705,6 +714,11 @@ func _tap_object(kind: String) -> void:
 			elif hit_node and hit_node.has_method("poke"):
 				hit_node.poke()
 				audio.play_at("pop", hit_node, -6.0, 0.6)
+		"jeep":
+			if _ctl_girl and jeep:
+				start_mount("jeep", jeep)
+			else:
+				hud.toast("Джип Ніки. Керуй Нікою — і вона сяде за кермо та поїде куди захоче!", 3.0)
 		"bike":
 			if _ctl_girl:
 				start_mount("bike", bike)
@@ -856,6 +870,11 @@ func _tap_object(kind: String) -> void:
 				hud.show_kid_menu(false)      # будь-яку нову справу можна замовити й під час іншої
 			elif best and best == gvintyk and qid == "eggs" and gvintyk.doing == "":
 				gvintyk.command("eggs")
+			elif best and best == blacksmith:
+				audio.play_at("question", best, -4.0)
+				if best.doing == "" and not best.moving:
+					best.face(rig.cam.global_position)
+				hud.show_worker_menu("blacksmith")
 			elif best and (best == sanya or best == vasyl):
 				audio.play_at("question", best, -4.0)
 				if best.doing == "" and not best.moving and best.get("riding") == null:
@@ -955,6 +974,9 @@ func _on_action(name: String) -> void:
 		return
 	if name.begins_with("kd_"):
 		_kid_do(name)
+		return
+	if name.begins_with("ls_"):
+		_lesya_do(name)
 		return
 	if name in ["nk_basket_take", "nk_basket_put", "nk_put", "nk_eat"]:
 		_nika_do(name)
@@ -1107,6 +1129,13 @@ func _on_action(name: String) -> void:
 			if sanya:
 				sanya.command({"sn_plow": "plow", "sn_wheat": "wheat", "sn_grandpa": "grandpa", "sn_mill": "mill"}[name])
 				_follow_later(sanya)
+		"sm_talk":
+			if blacksmith:
+				blacksmith.talk_nika()
+		"sm_shoe", "sm_sharpen", "sm_bellows":
+			if blacksmith:
+				blacksmith.command({"sm_shoe": "shoe", "sm_sharpen": "sharpen", "sm_bellows": "bellows"}[name])
+				_follow_later(blacksmith)
 		"vs_talk":
 			if vasyl:
 				vasyl.talk_nika()
@@ -1312,6 +1341,8 @@ func _map_markers() -> Array:
 	var bzm = world.outer.bazaar if world and world.outer else null
 	if bzm and not bzm.kid_sd.is_empty() and (bzm.kid_sd["node"] as Node3D).visible:
 		m.append(["Андрійко", (bzm.kid_sd["node"] as Node3D).global_position, Color(0.25, 0.7, 0.85)])
+	if bzm and not bzm.lesya_sd.is_empty() and (bzm.lesya_sd["node"] as Node3D).visible:
+		m.append(["Леся", (bzm.lesya_sd["node"] as Node3D).global_position, Color(0.85, 0.45, 0.7)])
 	if drone:
 		m.append(["Дрон", drone.global_position, Color(0.3, 0.6, 0.3)])
 	if bull and bull.visible:
@@ -1515,8 +1546,16 @@ func _spawn_workers() -> void:
 # ------------------------------------------------------------------ велосипеди працівників (на роботу й з роботи)
 const WORKER_BIKE := 1.25                       # трохи більші за Ніччин
 const FARM_BIKES := [Vector3(-174.5, 0, 79.5), Vector3(-176.0, 0, 79.5), Vector3(-177.5, 0, 79.5), Vector3(-179.0, 0, 79.5),
-	Vector3(-180.5, 0, 79.5), Vector3(-182.0, 0, 79.5)]   # на фермі біля південних воріт (останні два — Саня й Василь)
+	Vector3(-180.5, 0, 79.5), Vector3(-182.0, 0, 79.5), Vector3(-166.5, 0, 79.5)]   # на фермі біля південних воріт (останні три — Саня, Василь, коваль)
 var worker_bikes: Array = []
+
+
+func _worker_bike_size(w) -> float:
+	## Велосипед під зріст працівника: у Ніки (стегна стоячи ≈0,448) — 0,874, у вищих — більший.
+	var f := 1.0
+	if w and w.pose:
+		f = clampf((w.hips_world().y - w.global_position.y) / 0.448, 0.6, 1.7)
+	return 0.874 * f
 
 
 func _give_bike(w, sx: float, row: int, k: int, in_farm: Vector3) -> void:
@@ -1529,7 +1568,7 @@ func _give_bike(w, sx: float, row: int, k: int, in_farm: Vector3) -> void:
 		return
 	var b := preload("res://scripts/bike.gd").new()
 	b.name = "WorkerBike_%d" % k
-	b.size = WORKER_BIKE
+	b.size = _worker_bike_size(w)
 	b.pickable = false
 	world.yard_root.add_child(b)
 	if not b.setup():
@@ -1557,17 +1596,23 @@ const NV_WALK := [Vector3(-171.5, 0, 77.0), Vector3(-171.5, 0, 53.0), Vector3(-1
 	Vector3(-150.0, 0, 32.6), Vector3(-145.5, 0, 35.5)]
 
 
-func _give_bike_nv(w, house: String, k: int, walk: Array) -> void:
+func _give_bike_nv(w, house: String, k: int, walk: Array, bike_shift := 0.0) -> void:
 	## Велосипед працівникові з нового села: з хати — велосипедом через місток і понад річкою на ферму.
+	## bike_shift — якщо в хаті живе ще хтось: на скільки метрів далі вздовж тину ставити другий велосипед.
 	var bz = world.outer.bazaar
 	if bz == null or not ResourceLoader.exists("res://assets/models/bicycle.glb") or not bz.has_method("house_info"):
 		return
 	var info: Dictionary = bz.house_info(house)
 	if info.is_empty():
 		return
+	if bike_shift != 0.0:
+		info = info.duplicate()
+		var bt: Transform3D = info["bike"]
+		bt.origin += bt.basis.z * bike_shift
+		info["bike"] = bt
 	var b := preload("res://scripts/bike.gd").new()
 	b.name = "WorkerBike_%d" % k
-	b.size = WORKER_BIKE
+	b.size = _worker_bike_size(w)
 	b.pickable = false
 	world.yard_root.add_child(b)
 	if not b.setup():
@@ -1750,6 +1795,44 @@ func _spawn_farm_folk() -> void:
 		_give_bike_nv(n, NV_HOMES[e[0]], 4 if e[0] == "sanya" else 5, walk)
 
 
+# коваль Гнат: живе в новому селі (в одній хаті з Санею), працює в кузні на фермі, на роботу й додому їздить велосипедом
+const SMITH_HOME := "Хата_05"
+
+
+func _spawn_blacksmith() -> void:
+	if not Models.exists("blacksmith"):
+		return
+	var n = preload("res://scripts/blacksmith.gd").new()
+	n.name = "Blacksmith"
+	n.main = self
+	world.yard_root.add_child(n)
+	n.build_forge(world.yard_root)
+	var spot: Vector3 = n.SMITH_SPOT
+	n.position = spot
+	n.setup("blacksmith", 1.8, {"walk": ["walking"], "run": ["running"], "talk": ["talk"]}, ["walk", "run"],
+		["Привіт! Я Гнат, коваль.", "Залізо любить гарячі руки й терплячість.", "Підкова — на щастя: прибий над дверима!",
+		 "Горно розпалено, молот у руці — самий час кувати!", "Треба сокиру нагострити? Неси — зробимо!"],
+		[spot, Vector3(-144.5, 0, 77.2), Vector3(-134.5, 0, 77.2)], "npc")
+	Models.give_nika_anims(n.ap, n.anims)
+	var got: Dictionary = Models.share_anims(n.ap, "forester", {"hammer": "heavy_hammer"})     # рух молота — з анімацій лісника
+	if got.has("hammer"):
+		n.anims["hammer"] = got["hammer"]
+		Models.set_loop(n.ap, [got["hammer"]])
+	n.extra_obs = Obstacles.outer
+	n.make_idle_from("walk")
+	n.setup_pose()
+	n.play("idle")
+	n.face(spot + Vector3(0, 0, 1))
+	blacksmith = n
+	farm_folk.append(n)
+	n.start_farm(spot, [spot], 7.3, 19.5)
+	n.bounds = Rect2(-200.0, -75.0, 270.0, 250.0)        # від ферми — до нового села за річкою
+	n._wide = n.bounds
+	# від велосипеда біля південних воріт — пішки до ковадла
+	var walk: Array = [Vector3(-166.5, 0, 78.0)] + (n.WALK_IN as Array)
+	_give_bike_nv(n, SMITH_HOME, 6, walk, 1.4)
+
+
 func _spawn_farm_extras() -> void:
 	var o = world.outer
 	if Models.exists("tractor"):
@@ -1768,6 +1851,7 @@ func _spawn_farm_extras() -> void:
 		_make_tractor_shed(o.SHED_ROOF)
 		grandpa.tractor = tractor
 	_spawn_farm_folk()
+	_spawn_blacksmith()
 	orchard = preload("res://scripts/orchard.gd").new()
 	world.yard_root.add_child(orchard)
 	orchard.build()
@@ -3754,6 +3838,7 @@ func _fire_door() -> void:
 
 # ------------------------------------------------------------------ Ніка верхи на коні з сідлом і на велосипеді
 const HORSE_BLOCK := Vector3(4.6, 0, 9.0)       # дерев'яна приступка біля воріт ферми — з неї Ніка сідає на коня
+const JEEP_PARK := Vector3(-14.5, 0, 45.5)       # джип Ніки: у селі біля її хвіртки (HOME_GATE), поруч із велосипедом
 const BIKE_PARK := Vector3(-11.0, 0, 48.95)      # велосипед стоїть біля Ніччиного тину в селі — поруч, уздовж тину (тин — z = 49.5)
 var saddle_horse = null
 var riding_horses: Array = []                       # усі їздові коні (з сідлом)
@@ -3771,6 +3856,7 @@ func _near_saddle_horse():
 				best = h
 	return best
 var bike: Node3D = null
+var jeep: Node3D = null                  # джип Ніки: стоїть у дворі, їздить будь-де
 var combine: Node3D = null
 var excavator: Node3D = null
 var heli: Node3D = null
@@ -3804,12 +3890,23 @@ func _spawn_ride_things() -> void:
 	if ResourceLoader.exists("res://assets/models/bicycle.glb"):
 		bike = preload("res://scripts/bike.gd").new()
 		bike.name = "Bike"
+		bike.size = 0.874                        # під Нікин зріст (рух зроблено в Blender)
+		bike.seat_override = preload("res://scripts/bike_keys.gd").SEAT
 		world.yard_root.add_child(bike)
 		bike.position = BIKE_PARK
 		bike.rotation.y = PI / 2.0              # колесами вздовж тину, а не крізь нього
 		if not bike.setup():
 			bike.queue_free()
 			bike = null
+	if ResourceLoader.exists("res://assets/models/jeep.glb"):
+		jeep = preload("res://scripts/jeep.gd").new()
+		jeep.name = "Jeep"
+		world.yard_root.add_child(jeep)
+		jeep.position = JEEP_PARK
+		jeep.rotation.y = 0.0
+		if not jeep.setup():
+			jeep.queue_free()
+			jeep = null
 	if ResourceLoader.exists("res://assets/models/combine.glb"):
 		combine = preload("res://scripts/combine.gd").new()
 		combine.name = "Combine"
@@ -3916,6 +4013,9 @@ func start_mount(kind: String, n: Node3D) -> void:
 		var c: Dictionary = n.cab_points()
 		_g_route = _girl_route_to(n.to_global(c["climb"]))
 		girl.say({"combine": "Залізу в кабіну!", "excavator": "Піду покопаю землю!"}.get(kind, "Покатаюсь на тракторі!"), 2.0)
+	elif kind == "jeep":
+		_g_route = _girl_route_to(n.to_global(n.CLIMB_FROM))
+		girl.say("Покатаюсь на джипі!", 2.0)
 	else:
 		_g_route = _girl_route_to(n.to_global(Vector3(0.42, 0, -0.05)))
 		girl.say("Покатаюсь на велосипеді!", 2.0)
@@ -4007,6 +4107,9 @@ func _do_mount() -> void:
 	elif _mount_kind == "car":
 		_mount.nika_begin()
 		await girl.mount_car(_mount)
+	elif _mount_kind == "jeep":
+		_mount.nika_begin()
+		await girl.mount_jeep(_mount)
 	else:
 		await girl.mount_bike(_mount)
 	if _mount_state != "mount":
@@ -4028,6 +4131,9 @@ func _do_mount() -> void:
 		_excav_ui(true)
 		hud.toast("Ліво — їхати. Право: джойстик — кабіна й стріла, кнопки — рукоять і ківш. «Копати» — само, «Вид» — з кабіни", 7.0)
 		return
+	if _mount_kind == "jeep":
+		hud.toast("Джойстик: вгору — газ, вниз — гальмо й назад, вбік — кермо. Їдь куди хочеш! «Злізти» — вийти", 5.0)
+		return
 	hud.toast("Джойстик — їхати, «Меню» — керування саме цим транспортом, «Злізти» — на землю", 4.0)
 
 
@@ -4037,6 +4143,8 @@ func dismount() -> void:
 	if _mount_kind == "car":
 		race_exit()
 		return
+	if _mount_kind == "jeep":
+		_jeep_set_fpv(false)
 	if _mount_kind == "heli":
 		if not _mount.on_ground():
 			hud.toast("Спершу посади гелікоптер: тримай ▼", 3.0)
@@ -4063,6 +4171,9 @@ func dismount() -> void:
 	elif _mount_kind == "combine" or _mount_kind == "tractor" or _mount_kind == "excavator":
 		_mount.ride_anim(0.0, 0.0, 0.016)
 		await girl.dismount_cab()
+	elif _mount_kind == "jeep":
+		_mount.ride_anim(0.0, 0.0, 0.016)
+		await girl.dismount_jeep()
 	else:
 		_mount.ride_anim(0.0, 0.0, 0.016)
 		await girl.dismount_bike()
@@ -4191,6 +4302,65 @@ func race_exit() -> void:
 	_race_busy = false
 
 
+func _jeep_drive(delta: float) -> void:
+	## Джип їде будь-де (двір, село, поле, дорога): джойстик вгору/вниз — газ і гальмо/назад, вбік — кермо.
+	## Повертає лише на ходу; об'їжджає хати, тини, дерева й людей, як кінь чи трактор.
+	var m := _mount
+	var j: Vector2 = hud.flight.joy
+	var thr := j.y
+	if absf(thr) < 0.15 and absf(j.x) > 0.3:
+		thr = 0.3                                      # лише кермо — повільно їде вперед і повертає
+	var vmax := 9.0 if j.length() > 0.9 else 5.5       # джойстик до краю — швидше
+	var want := 0.0
+	if thr > 0.12:
+		want = vmax * clampf(thr, 0.0, 1.0)
+	elif thr < -0.12:
+		want = -3.0 * clampf(-thr, 0.0, 1.0)
+	_cab_steer = move_toward(_cab_steer, -clampf(j.x, -1.0, 1.0) * 0.5, delta * 1.6)
+	var acc := 4.0 if absf(want) > absf(_mount_v) else (7.0 if absf(thr) > 0.12 else 3.0)
+	_mount_v = move_toward(_mount_v, want, delta * acc)
+	m.rotation.y = wrapf(m.rotation.y + _mount_v * tan(_cab_steer) / m.WHEELBASE * delta, -PI, PI)
+	var old: Vector3 = m.global_position
+	var step := Vector3(sin(m.rotation.y), 0, cos(m.rotation.y)) * _mount_v * delta
+	var p := _mount_move(old, step, 0.85, delta)
+	if p.distance_to(old) < step.length() * 0.3:
+		_mount_v = move_toward(_mount_v, 0.0, delta * 10.0)          # уперлися — гальмуємо
+	m.global_position = Vector3(p.x, Util.bridge_y(p), p.z)
+	m.ride_anim(_mount_v, _cab_steer, delta)
+	girl.ride_step(delta, _mount_v)
+	if _jeep_fpv:
+		rig.fpv_basis = m.eye_basis()
+	else:
+		_mount_follow(delta, absf(_mount_v) > 0.5, 1.6)
+
+
+var _jeep_fpv := false
+var _jeep_saved := [0.0, 0.0]
+
+
+func _jeep_set_fpv(on: bool) -> void:
+	## Вид із кабіни джипа: камера в очах водія, пальцем можна оглядатися. Ніку в цей час не показуємо.
+	if on == _jeep_fpv:
+		return
+	if on and (jeep == null or _mount_kind != "jeep" or _mount_state != "ride"):
+		return
+	_jeep_fpv = on
+	if on:
+		_jeep_saved = [rig.yaw, rig.pitch]
+		rig.yaw = 0.0
+		rig.pitch = 0.0
+		rig.fpv = jeep.eye
+		rig.fpv_basis = jeep.eye_basis()
+		rig.cam.near = 0.05
+	else:
+		rig.fpv = null
+		rig.cam.near = 0.1
+		rig.yaw = _jeep_saved[0]
+		rig.pitch = _jeep_saved[1]
+	if girl:
+		girl.visible = not on
+
+
 func _car_drive(delta: float) -> void:
 	## Їзда автодромом: джойстик — газ/гальмо (вгору/вниз) і кермо (вбік); до краю — швидше.
 	var j: Vector2 = hud.flight.joy
@@ -4259,6 +4429,8 @@ func _mount_force_off() -> void:
 		var off := Vector3(0.9 if kind == "horse" else 0.45, 0, 0)
 		if kind == "combine" or kind == "tractor" or kind == "excavator":
 			off = m.cab_points()["climb"]
+		elif kind == "jeep":
+			off = m.CLIMB_FROM
 		girl.mount_off_now(m.to_global(off))
 		girl.solid_skip = []
 		_leave_mount(m, kind)
@@ -4301,6 +4473,9 @@ func _leave_mount(m: Node3D, kind: String) -> void:
 		"tractor":
 			m.nika_end()
 		"car":
+			m.nika_end()
+		"jeep":
+			_jeep_set_fpv(false)
 			m.nika_end()
 
 
@@ -4363,6 +4538,8 @@ func _heli_set_fpv(on: bool) -> void:
 	if on and (heli == null or _mount_kind != "heli" or _mount_state != "ride"):
 		return
 	_heli_fpv = on
+	if heli:
+		heli.cabin = on
 	if on:
 		_heli_saved = [rig.yaw, rig.pitch]
 		rig.yaw = 0.0
@@ -4489,6 +4666,9 @@ func _mount_drive(delta: float) -> void:
 		return
 	if _mount_kind == "car":
 		_car_drive(delta)
+		return
+	if _mount_kind == "jeep":
+		_jeep_drive(delta)
 		return
 	if _mount_kind == "excavator":
 		_excav_drive(delta)
@@ -4632,8 +4812,8 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 		rig.inside_box = AABB()
 	var m := _mount
 	var base: Vector3 = m.global_position if m and is_instance_valid(m) else girl.global_position
-	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9, "excavator": 1.8, "heli": 1.6}.get(_mount_kind, 1.0)
-	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2, "excavator": 10.5, "heli": 12.0}.get(_mount_kind, 4.2)
+	var fy: float = {"horse": 1.75, "combine": 3.0, "tractor": 1.7, "car": 0.9, "jeep": 1.3, "excavator": 1.8, "heli": 1.6}.get(_mount_kind, 1.0)
+	var dd: float = {"horse": 6.5, "combine": 11.5, "tractor": 7.5, "car": 5.2, "jeep": 6.2, "excavator": 10.5, "heli": 12.0}.get(_mount_kind, 4.2)
 	rig.focus = base + Vector3(0, fy, 0)
 	rig.target = rig.target.lerp(rig.focus, 1.0 - exp(-delta * 8.0))
 	var k := 1.0 - exp(-delta * 2.0)
@@ -4649,7 +4829,7 @@ func _mount_follow(delta: float, turning: bool, yaw_k := 1.3) -> void:
 # Торкнувся будь-кого (людей, тварин, Beep, продавців — і тих, кого додамо потім), коли керуєш Нікою:
 # вона йде до нього, вітається, той відповідає, далі — звичайні справи цього персонажа (меню).
 # Гриби, ягоди й яблука Ніка збирає сама у свій кошик.
-const NOT_CHARACTERS := ["bike", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "excavator", "heli", "bz_furn", "girl", "house", "room_exit", "bench",
+const NOT_CHARACTERS := ["bike", "jeep", "saddle_horse", "bz_tack", "trailer", "combine", "tractor", "excavator", "heli", "bz_furn", "girl", "house", "room_exit", "bench",
 	"plane", "bowl", "cart", "garden_cart", "gold_flower", "stall", "pies", "well", "terrarium", "drone", "firefly"]
 const BIG_ANIMALS := ["horse", "bull", "cow", "dragon"]
 const SMALL_ANIMALS := ["puppy", "hare", "bird", "gecko", "cat"]
@@ -4694,8 +4874,8 @@ func _meet_begin(kind: String, node: Node3D, area: Area3D) -> bool:
 		var sd := _seller_dict(node, area)
 		if sd.is_empty():
 			return false
-		target = sd["front"]
-		r = 0.35
+		target = sd["front"] if sd.has("front") else (sd["node"] as Node3D).global_position
+		r = 0.35 if sd.has("front") else 1.0
 		if world.outer.bazaar.is_away(sd):
 			target = (sd["node"] as Node3D).global_position        # продавець не в ларьку — іде до нього самого
 			r = 1.0
@@ -5152,6 +5332,9 @@ func _shop_open(sd: Dictionary) -> void:
 	if sd.get("kid", false):
 		_kid_menu(sd)
 		return
+	if sd.get("lesya", false):
+		_lesya_menu(sd)
+		return
 	if not sd.has("shop"):
 		sd["greet_t"] = Time.get_ticks_msec() / 1000.0
 		_girl_face(sd["pos"])
@@ -5242,6 +5425,75 @@ func _kid_do(id: String) -> void:
 			audio.play("coins", -8.0)
 			girl.say("Тримай цукерку, Андрійку!", 2.2)
 			bz.seller_say(sd["node"], String(bz.KID_CANDY[randi() % bz.KID_CANDY.size()]))
+			get_tree().create_timer(3.0).timeout.connect(func(): bz.seller_talk_end(sd))
+
+
+# ------------------------------------------------------------------ Леся з другої вулиці: меню — розмова, прогулянка вулицею, двір, хата, базар, церква, цукерка
+const LESYA_CANDY_PRICE := 3
+var _lesya_cur := {}
+
+
+func _lesya_menu(sd: Dictionary) -> void:
+	var bz = world.outer.bazaar
+	_lesya_cur = sd
+	sd["greet_t"] = Time.get_ticks_msec() / 1000.0
+	_girl_face((sd["node"] as Node3D).global_position)
+	bz.seller_face(sd, girl.global_position)          # зупинилась і дивиться на Ніку
+	sd["talk_t"] = 14.0                                # не обрала — за мить іде далі
+	var st := String(sd.get("st", "stall"))
+	var sleepy := ""
+	match st:
+		"lie":
+			sleepy = "Хр-р… ще трішки, тітонько Ганно…"
+		"csit", "cvisit":
+			sleepy = "Тс-с! Тихо, у церкві…"
+		"sit", "stand":
+			sleepy = "Я зараз… тільки встану…"
+	if sleepy != "":
+		bz.seller_say(sd["node"], sleepy)
+		hud.toast(bz.LESYA_NAME + ": " + sleepy, 2.8)
+		sd["talk_t"] = 2.5
+		return
+	bz.seller_say(sd["node"], "Привіт, Ніко! Що робитимемо?")
+	audio.play("question", -8.0, 1.3)
+	var items: Array = [
+		["ls_talk", "Поговорити", Color(0.3, 0.6, 0.75)],
+		["ls_street", "Прогулятися вулицею", Color(0.55, 0.6, 0.3)],
+		["ls_yard", "Піти у двір", Color(0.45, 0.65, 0.4)],
+		["ls_hut", "Зайти до хати", Color(0.6, 0.45, 0.3)],
+		["ls_market", "Піти на базар", Color(0.85, 0.5, 0.2)],
+		["ls_church", "Піти до церкви", Color(0.55, 0.5, 0.75)],
+		["ls_candy", "Пригостити цукеркою — %d грн" % LESYA_CANDY_PRICE, Color(0.8, 0.4, 0.55)],
+	]
+	hud.show_choice("%s — у тебе %d грн" % [bz.LESYA_NAME, int(Game.state["coins"])], items, Color(0.8, 0.45, 0.65))
+
+
+func _lesya_do(id: String) -> void:
+	var bz = world.outer.bazaar
+	var sd := _lesya_cur
+	if sd.is_empty() or bz == null or girl == null or not _ctl_girl:
+		return
+	match id:
+		"ls_talk":
+			var pair: Array = bz.LESYA_TALK[randi() % bz.LESYA_TALK.size()]
+			audio.play("question", -8.0, 1.3)
+			hud.show_dialog("Ніка", String(pair[0]), _portrait("Ніка"))
+			hud.show_dialog(bz.LESYA_NAME, String(pair[1]), null, func(): bz.seller_talk_end(sd), false)
+			bz.seller_say(sd["node"], String(pair[1]))
+		"ls_street", "ls_yard", "ls_hut", "ls_market", "ls_church":
+			var kind := id.substr(3)
+			girl.say({"street": "Ходімо прогуляємось!", "yard": "Покажи свій двір!", "hut": "Заглянемо до хати?",
+				"market": "Ходімо на базар!", "church": "Піду з тобою до церкви."}[kind], 2.0)
+			bz.lesya_go(sd, kind)
+		"ls_candy":
+			if int(Game.state["coins"]) < LESYA_CANDY_PRICE:
+				girl.say("Ой, у мене лише %d грн…" % int(Game.state["coins"]), 2.2)
+				bz.seller_talk_end(sd)
+				return
+			Game.add_coins(-LESYA_CANDY_PRICE)
+			audio.play("coins", -8.0)
+			girl.say("Тримай цукерку, Лесю!", 2.2)
+			bz.seller_say(sd["node"], String(bz.LESYA_GIFT[randi() % bz.LESYA_GIFT.size()]))
 			get_tree().create_timer(3.0).timeout.connect(func(): bz.seller_talk_end(sd))
 
 
@@ -5444,6 +5696,11 @@ func _show_vehicle_menu() -> void:
 				["vm_fast", "Їхати швидко", Color(0.8, 0.45, 0.25)],
 				["vm_forest", "У грибний ліс", Color(0.35, 0.55, 0.3)],
 				["vm_off", "Злізти", Color(0.45, 0.45, 0.6)]], Color(0.3, 0.6, 0.85))
+		"jeep":
+			hud.show_choice("Джип", [
+				["vm_view", "Вид: " + ("ззовні" if _jeep_fpv else "з кабіни"), Color(0.3, 0.55, 0.8)],
+				["vm_horn", "Посигналити", Color(0.8, 0.28, 0.2)],
+				["vm_off", "Злізти", Color(0.45, 0.45, 0.6)]], Color(0.4, 0.5, 0.25))
 		"car":
 			hud.show_choice("Гоночне авто", [
 				["vm_horn", "Посигналити", Color(0.8, 0.28, 0.2)],
@@ -5488,7 +5745,9 @@ func _vehicle_do(name: String) -> void:
 		"vm_fast":
 			_gait = ""
 		"vm_view":
-			if _mount_kind == "heli":
+			if _mount_kind == "jeep":
+				_jeep_set_fpv(not _jeep_fpv)
+			elif _mount_kind == "heli":
 				_heli_set_fpv(not _heli_fpv)
 			else:
 				_excav_set_fpv(not _excav_fpv)

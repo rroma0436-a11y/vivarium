@@ -52,6 +52,7 @@ var _waits := {}                        # індекс точки шляху →
 var _timer := 0.0
 var _doors_open := false
 var _talking := false
+var wolves: Array = []                   # три вовки на галявині
 
 
 func build(bazaar) -> void:
@@ -89,6 +90,19 @@ func build(bazaar) -> void:
 		bz._add_door(door_r, holder, false)
 	bz.extra_areas.append(ForesterSite.area_world())
 	_make_forester()
+	_make_wolves()
+
+
+func _make_wolves() -> void:
+	## Три вовки (копії однієї моделі) живуть за болотом, на північ від хати; вузол вовка — дитина хати (координати локальні).
+	if not Models.exists("wolf"):
+		return
+	var spots := [Vector3(-3.0, 0, -58.0), Vector3(4.0, 0, -62.0), Vector3(-8.0, 0, -66.0)]   # лігво: світ (-26, -428) ± кілька метрів
+	for sp in spots:
+		var w: Node3D = preload("res://scripts/wolf.gd").new()
+		holder.add_child(w)
+		w.setup(sp, randf() * TAU)
+		wolves.append(w)
 
 
 func _wall(x0: float, x1: float, z0: float, z1: float, h := 2.7) -> void:
@@ -168,6 +182,8 @@ func _make_forester() -> void:
 
 # ------------------------------------------------------------------ щокадру
 func step(delta: float, cam: Vector3, me: Vector3) -> void:
+	for w in wolves:
+		w.step(delta, cam, me)
 	if sd.is_empty():
 		return
 	var hn: Node3D = sd["node"]

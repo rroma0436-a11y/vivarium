@@ -25,6 +25,7 @@ var forester: ForesterHut        # будинок лісника в північ
 var village_spots: Array = []    # хати старого села: [позиція у світі, поворот (рад), зелена?]
 static var extra_areas: Array = []   # Rect2 довкола хат старого села (там теж діють стіни й підлога)
 var kid_sd: Dictionary = {}      # Андрійко (син молочниці), якщо є в грі
+var lesya_sd: Dictionary = {}    # Леся (дівчина з другої вулиці), якщо є в грі
 var _acc := 0.0
 var _me := Vector3.INF           # де зараз Ніка (для гри в наздоганяйки)
 var mill_parts: Array = []      # млин: [вузол, вісь, швидкість]
@@ -188,6 +189,7 @@ func build() -> void:
 	_setup_routes()
 	_make_villagers()
 	_make_boy()
+	_make_lesya()
 	forester = ForesterHut.new()
 	forester.build(self)
 
@@ -1065,13 +1067,13 @@ func _rl(n: Node3D, p: Vector3) -> Vector3:
 	return root.to_local(n.global_transform * p)
 
 
-func _home_route(stall: Node3D, house: Node3D, height: float, street_side := 0.0) -> Dictionary:
+func _home_route(stall: Node3D, house: Node3D, height: float, street_side := 0.0, chair_n := 3) -> Dictionary:
 	var nm := String(house.name)
 	var door := house.get_node_or_null(nm + "_Двері") as MeshInstance3D
 	var gate := house.get_node_or_null(nm + "_Калітка") as MeshInstance3D
 	var wn := house.get_node_or_null(nm + "_Стіни") as MeshInstance3D
 	var bed := house.get_node_or_null(nm + "_Ліжко") as MeshInstance3D
-	var chair := house.get_node_or_null(nm + "_Стілець_3") as MeshInstance3D
+	var chair := house.get_node_or_null(nm + "_Стілець_%d" % chair_n) as MeshInstance3D
 	var table := house.get_node_or_null(nm + "_Стіл") as MeshInstance3D
 	var sdoor: MeshInstance3D = null
 	if stall != null:
@@ -1395,6 +1397,7 @@ func _routine(s: Dictionary, delta: float) -> void:
 		"stall":
 			if not work:
 				s["guest"] = null
+				s.erase("want")
 				_go(s, _home_path(s), "home")
 			elif s.has("vl"):
 				_vl_idle(s, delta)
@@ -1424,6 +1427,10 @@ func _routine(s: Dictionary, delta: float) -> void:
 			# сидить у церкві на лаві й слухає проповідь; служба скінчилась — іде додому
 			if not _church_time(s, h):
 				_stand_up(s, _church_home_path(s), "chome")
+		"hut":
+			_lesya_in_hut(s, delta, h, work)
+		"cvisit":
+			_lesya_in_church(s, delta, h, work)
 		"stand":
 			s["stand_t"] = float(s["stand_t"]) - delta
 			if s["stand_t"] <= 0.0:
@@ -1474,6 +1481,10 @@ func _walk_step(s: Dictionary, delta: float) -> void:
 				_church_sit(s)
 			"retstreet", "lap":
 				_at_stall(s)
+			"hut":
+				_lesya_arrive_hut(s)
+			"cvisit":
+				_lesya_arrive_church(s)
 			"market":
 				_vl_arrive_market(s)
 			"visit", "meet":
@@ -1509,7 +1520,7 @@ func seller_face(sd: Dictionary, p: Vector3) -> void:
 	var st := String(sd.get("st", "stall"))
 	if st == "walk":
 		_play(sd, String(sd.get("idle", "")), 0.25)
-	if st in ["lie", "sit", "stand", "csit"]:
+	if st in ["lie", "sit", "stand", "csit", "cvisit"] or (st == "hut" and sd.get("hut_sit", false)):
 		return
 	var l := root.to_local(p) - hn.position
 	if Vector2(l.x, l.z).length() < 0.05:
@@ -2345,6 +2356,7 @@ func _strip_up_faces(mi: MeshInstance3D, y_max: float, from_surface: int, lower 
 
 
 # ------------------------------------------------------------------ церква: убранство, огорожа, дерева
+const ChurchIcons := preload("res://scripts/church_icons.gd")
 const CHURCH_FLOOR := 0.58                         # висота підлоги церкви (у системі вузла «Церква»)
 const CHURCH_YARD := Rect2(-13.5, -11.0, 27.0, 23.5)   # огорожа навколо церкви (x, z у системі церкви; двері — до +z)
 
@@ -2368,6 +2380,7 @@ func _church_extras(ch: Node3D, b: Dictionary) -> void:
 				_furn(mi, "sit", b)                 # на лаві можна посидіти
 			elif nm.begins_with("ЦІконостас") or nm.begins_with("ЦПрестол"):
 				_solid(mi, true)
+	ChurchIcons.build(ch, CHURCH_FLOOR)          # ікони на іконостасі й стінах, лампадки, доріжка
 	_church_fence(ch)
 	_church_trees(ch)
 	var sd := _add_folk("pavlo", ch, Vector3(0, CHURCH_FLOOR, -0.1), 0.0, 1.78, PRIEST_LINES[0])
@@ -2607,6 +2620,7 @@ const TINT_CODE := """shader_type spatial;
 render_mode %s;
 uniform sampler2D tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 base_col = vec4(1.0);
+uniform sampler2D keep_tex : hint_default_black, filter_linear_mipmap, repeat_enable;
 uniform float hue_shift = 0.0;
 uniform float sat_mul = 1.0;
 uniform float val_mul = 1.0;
@@ -2633,6 +2647,7 @@ void fragment() {
 	vec3 h = rgb2hsv(c);
 	float hue_d = min(h.x, 1.0 - h.x);
 	float skin = (1.0 - smoothstep(0.07, 0.13, hue_d)) * smoothstep(0.08, 0.16, h.y) * (1.0 - smoothstep(0.62, 0.78, h.y)) * smoothstep(0.30, 0.42, h.z);
+	skin = max(skin, texture(keep_tex, UV).r);   // маска обличчя/шкіри (assets/models/keep/<персонаж>.png) — ніколи не перефарбовується
 	vec3 n = vec3(fract(h.x + hue_shift), clamp(h.y * sat_mul, 0.0, 1.0), clamp(h.z * val_mul, 0.0, 1.0));
 	c = mix(hsv2rgb(n), c, skin);
 	ALBEDO = pow(c, vec3(2.2));
@@ -2651,8 +2666,10 @@ func _tint_shader(two_sided: bool) -> Shader:
 	return _tint_shaders[two_sided]
 
 
-func _tint_model(m: Node3D, hue: float, sat: float, val: float) -> void:
-	## Перефарбовує одяг: зсув відтінку текстури (шкіра не змінюється, бо її колір обходиться маскою).
+func _tint_model(m: Node3D, hue: float, sat: float, val: float, src: String = "") -> void:
+	## Перефарбовує одяг: зсув відтінку текстури (обличчя й шкіра не змінюються: колірна маска + keep-маска з tools/make_keep_masks.py).
+	var keep_path := "res://assets/models/keep/%s.png" % src
+	var keep_tex: Texture2D = load(keep_path) if src != "" and ResourceLoader.exists(keep_path) else null
 	for n in m.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null:
@@ -2666,6 +2683,8 @@ func _tint_model(m: Node3D, hue: float, sat: float, val: float) -> void:
 			if bm.albedo_texture != null:
 				sm.set_shader_parameter("tex", bm.albedo_texture)
 			sm.set_shader_parameter("base_col", bm.albedo_color)
+			if keep_tex != null:
+				sm.set_shader_parameter("keep_tex", keep_tex)
 			sm.set_shader_parameter("hue_shift", hue)
 			sm.set_shader_parameter("sat_mul", sat)
 			sm.set_shader_parameter("val_mul", val)
@@ -2701,7 +2720,7 @@ func _make_villagers() -> void:
 		var hn: Node3D = sd["node"]
 		if String(v["kind"]) == "file":
 			hn.scale = Vector3.ONE * sc
-		_tint_model(sd["model"], float(v["hue"]), float(v["sat"]), float(v["val"]))
+		_tint_model(sd["model"], float(v["hue"]), float(v["sat"]), float(v["val"]), String(v["src"]))
 		var yaw0 := atan2(fr.x, fr.z) + float(v["turn"])
 		hn.position = start
 		hn.rotation.y = yaw0
@@ -2862,6 +2881,247 @@ func _kid_tag_tick(s: Dictionary, delta: float) -> void:
 		_vl_say(s, "Ага, не піймала!")
 
 
+# ------------------------------------------------------------------ Леся: дівчина з другої вулиці — ходить вулицею, двором, у хату, на базар і в церкву
+## Живе в хаті Ганни (Хата_Зелена_02), другий ряд хат за ларьками. Модель із Meshy (assets/models/lesya.glb), скелет Mixamo.
+const LESYA_ID := "lesya"
+const LESYA_NAME := "Леся"
+const LESYA_HUT := "Хата_Зелена_02"           # у чиїй хаті живе (щоб переселити — змінити назву хати)
+const LESYA_H := 1.78                          # зріст у грі, м
+const LESYA_LINES := ["Привіт, Ніко! Я Леся. Живу в тітки Ганни, на нашій вулиці.", "Люблю гуляти селом, поки сонце не сіло!",
+	"Чуєш, як пахне хлібом? То тітка Ганна пече!"]
+const LESYA_TALK := [
+	["Привіт, Лесю! Куди збираєшся?", "То на базар, то до церкви, то просто вулицею пройдусь. А ти?"],
+	["Давно живеш у цьому селі?", "З дитинства. Тітка Ганна мене виростила, тож хата вже як рідна."],
+	["Що ти любиш робити?", "Гуляти! І співати, коли ніхто не чує… ну, тепер ти чула."],
+	["А що купуєш на базарі?", "Стрічки до коси, пряники… а найбільше — послухати новини від продавців."],
+	["Ходиш до церкви?", "Щонеділі. Люблю, коли свічки горять і всі тихо стоять разом."],
+	["Які в тебе плани на сьогодні?", "Двір підмести, хліб віднести сусідці, а ввечері — на лавці посидіти."],
+]
+const LESYA_GIFT := ["Ой, дякую, Ніко! Яка смакота!", "Це мені? Ну ти й добра!", "Дякую! Поділюся з тіткою Ганною."]
+const LESYA_CHAT := ["Гарна нині погода!", "Піду-но я на базар.", "Тітка Ганна пироги пече!", "Люблю нашу вулицю.", "Ввечері буде тихо…"]
+const LESYA_GO := {"street": "Гаразд, прогуляємось вулицею!", "yard": "Ходімо у двір!", "hut": "Зайдемо до хати?",
+	"market": "На базар? Ходімо!", "church": "Піду до церкви, помолюся."}
+
+
+func _make_lesya() -> void:
+	if not Models.exists(LESYA_ID):
+		return
+	var hs: Node = root.get_node_or_null("bz_houses")
+	var house := (hs.get_node_or_null(LESYA_HUT) as Node3D) if hs else null
+	if house == null:
+		return
+	var r := _home_route(null, house, LESYA_H, -1.6, 1)       # стоїть по інший бік хвіртки від Ганни, сідає за стіл на іншому стільці
+	if r.is_empty():
+		return
+	var start: Vector3 = r["start"]
+	var fr: Vector3 = r["front"]
+	var sd := _add_folk(LESYA_ID, root, start, 0.0, LESYA_H, String(LESYA_LINES[0]), false)
+	if sd.is_empty():
+		return
+	# ліжко одне на двох із Ганною: Ганна лягає ближче до стіни, Леся — з краю
+	for o in sellers:
+		if o.has("vl") and o.get("house") == house and o != sd and o.has("route"):
+			var mr: Dictionary = o["route"]
+			if mr.has("bed_lat") and r.has("bed_lat"):
+				var lat: Vector3 = r["bed_lat"]
+				mr["bed_root"] = (mr["bed_root"] as Vector3) - lat * 0.22
+				r["bed_root"] = (r["bed_root"] as Vector3) + lat * 0.22
+			break
+	var hn: Node3D = sd["node"]
+	var yaw0 := atan2(fr.x, fr.z) - 0.5
+	hn.position = start
+	hn.rotation.y = yaw0
+	sd["lines"] = LESYA_LINES
+	sd["voice"] = "vl_lesya"
+	sd["h"] = LESYA_H
+	sd["route"] = r
+	sd["house"] = house
+	sd["stall_p"] = start
+	sd["yaw0"] = yaw0
+	sd["st"] = ""
+	sd["off"] = 1.1
+	sd["vl"] = true
+	sd["lesya"] = true
+	sd["chat_lines"] = LESYA_CHAT
+	sd["buy_hi"] = "Добрий день! Що сьогодні гарного?"
+	sd["buy_bye"] = "Дякую! Гарного дня!"
+	sd["church"] = true                          # у неділю — на службу
+	var seat_n := 0
+	for o in sellers:
+		if o.has("seat"):
+			seat_n += 1
+	sd["seat"] = seat_n % CHURCH_SEATS.size()
+	var ap: AnimationPlayer = sd["ap"]
+	sd["walk"] = Models.find_anim(ap, ["walking", "walk"])
+	sd["sit_anim"] = Models.find_anim(ap, ["stand_to_sit"])
+	sd["stand_anim"] = Models.find_anim(ap, ["sit_to_stand"])
+	if ap:
+		if String(sd["walk"]) != "":
+			Models.set_loop(ap, [sd["walk"]])
+		if String(sd["sit_anim"]) != "":
+			ap.get_animation(sd["sit_anim"]).loop_mode = Animation.LOOP_NONE
+	lesya_sd = sd
+
+
+func _lesya_pick(s: Dictionary, mates: Array) -> void:
+	## Не сидить на місці: то вулицею, то двором, то в хату, то на базар, то до церкви, то до сусідки.
+	var r := randf()
+	if r < 0.22:
+		_lesya_do(s, "street")
+	elif r < 0.42:
+		_lesya_do(s, "yard")
+	elif r < 0.60:
+		_lesya_do(s, "hut")
+	elif r < 0.80:
+		_lesya_do(s, "market")
+	elif r < 0.90:
+		_lesya_do(s, "church")
+	elif not mates.is_empty():
+		_vl_visit(s, mates[randi() % mates.size()])
+	else:
+		_lesya_do(s, "street")
+
+
+func _lesya_do(s: Dictionary, kind: String) -> void:
+	match kind:
+		"street":
+			_lesya_stroll(s)
+		"yard":
+			_lesya_yard(s)
+		"hut":
+			_lesya_hut(s)
+		"church":
+			_lesya_church(s)
+		_:
+			_vl_market(s)
+
+
+func _lesya_stroll(s: Dictionary) -> void:
+	## Прогулянка вулицею: в один бік на 6–14 м, назад до хвіртки.
+	var R: Dictionary = s["route"]
+	var fr: Vector3 = R["front"]
+	var st0: Vector3 = s["stall_p"]
+	var along := Vector3(-fr.z, 0, fr.x) * (1.0 if randf() < 0.5 else -1.0)
+	var dist := randf_range(6.0, 14.0)
+	var out: Array = [st0]
+	var n := maxi(2, int(dist / 3.0))
+	for i in range(1, n + 1):
+		out.append(st0 + along * (dist * float(i) / float(n)))
+	var back: Array = out.duplicate()
+	back.pop_back()
+	back.reverse()
+	s["partner"] = null
+	_vl_go(s, out + back, "retstreet")
+
+
+func _lesya_yard(s: Dictionary) -> void:
+	## Крізь хвіртку у двір: до ганку, по двору туди-сюди, і назад на вулицю.
+	var R: Dictionary = s["route"]
+	var p: Array = R["pts"]
+	var fr: Vector3 = R["front"]
+	var lat := Vector3(-fr.z, 0, fr.x)
+	var sg := 1.0 if randf() < 0.5 else -1.0
+	var in_yard: Vector3 = p[2]
+	var porch: Vector3 = p[3]
+	var trip: Array = [p[0], p[1], in_yard, porch, porch + lat * sg * 2.2, in_yard + lat * sg * 2.6, in_yard - lat * sg * 2.0, in_yard, p[1], p[0]]
+	s["partner"] = null
+	_vl_go(s, trip, "retstreet")
+
+
+func _lesya_hut(s: Dictionary) -> void:
+	## У хату: двір, ганок, двері — і всередині (за столом сидить або стоїть біля порога).
+	var R: Dictionary = s["route"]
+	var trip: Array = (R["pts"] as Array).duplicate()
+	s["hut_sit"] = R.has("sit_at") and randf() < 0.6
+	if s["hut_sit"]:
+		trip.append(R["sit_at"])
+	s["partner"] = null
+	_vl_go(s, trip, "hut")
+
+
+func _lesya_arrive_hut(s: Dictionary) -> void:
+	var R: Dictionary = s["route"]
+	s["st"] = "hut"
+	s["hut_t"] = randf_range(25.0, 50.0)
+	s["pos"] = (s["node"] as Node3D).global_position
+	if s.get("hut_sit", false):
+		_upright(s, R["sit_at"], float(R["sit_yaw"]))
+		_play(s, String(s["sit_anim"]) if String(s.get("sit_anim", "")) != "" else String(s.get("idle", "")), 0.3)
+	else:
+		_play(s, String(s.get("idle", "")), 0.3)
+
+
+func _lesya_in_hut(s: Dictionary, delta: float, h: float, work: bool) -> void:
+	## Усередині хати: сидить за столом чи стоїть; потім виходить тим самим шляхом (увечері — лягає спати, у неділю — до церкви).
+	var R: Dictionary = s["route"]
+	s["hut_t"] = float(s["hut_t"]) - delta
+	if _church_time(s, h):
+		_lesya_leave(s, _church_path(s), "church")
+	elif not work:
+		_lesya_leave(s, [R["bed_side"]], "bed")
+	elif float(s["hut_t"]) <= 0.0:
+		var back: Array = (s["trip"] as Array).duplicate()
+		back.reverse()
+		_lesya_leave(s, back.slice(1), "retstreet")
+
+
+func _lesya_leave(s: Dictionary, path: Array, goal: String) -> void:
+	## З хати: якщо сиділа — спершу встає; якщо стояла — одразу йде.
+	if s.get("hut_sit", false):
+		_stand_up(s, path, goal)
+	else:
+		if goal == "bed":
+			s["after"] = "lie"
+		_go(s, path, goal)
+
+
+func _lesya_church(s: Dictionary) -> void:
+	## У будній день зайти до церкви: вулицею, повз ларьки, проходом між лавами — постояти й назад.
+	if _church_geo().is_empty():
+		_vl_market(s)
+		return
+	var trip: Array = [s["stall_p"]]
+	trip.append_array(_vl_to_aisle(s))
+	trip.append_array(_church_inner(int(s["seat"])))
+	s["partner"] = null
+	_vl_go(s, trip, "cvisit")
+
+
+func _lesya_arrive_church(s: Dictionary) -> void:
+	_church_sit(s)
+	s["st"] = "cvisit"
+	s["cv_t"] = randf_range(30.0, 55.0)
+
+
+func _lesya_in_church(s: Dictionary, delta: float, h: float, work: bool) -> void:
+	s["cv_t"] = float(s["cv_t"]) - delta
+	if _church_time(s, h):
+		s["st"] = "csit"                          # почалась недільна служба — лишається слухати
+	elif not work:
+		_stand_up(s, _church_home_path(s), "chome")
+	elif float(s["cv_t"]) <= 0.0:
+		var back: Array = (s["trip"] as Array).duplicate()
+		back.reverse()
+		_stand_up(s, back.slice(1), "retstreet")
+
+
+func lesya_go(s: Dictionary, kind: String) -> void:
+	## Із меню: «прогуляймося вулицею / у двір / до хати / на базар / до церкви».
+	s["talk_t"] = 0.0
+	s["guest"] = null
+	_vl_say(s, String(LESYA_GO.get(kind, "Гаразд!")))
+	s["want"] = kind
+	match String(s.get("st", "")):
+		"buy", "chat":
+			_vl_back(s)
+		"hut":
+			s["hut_t"] = 0.0
+		"cvisit":
+			s["cv_t"] = 0.0
+		"walk":
+			_play(s, String(s.get("move_anim", s.get("walk", ""))), 0.2)
+
+
 # ------------------------------------------------------------------ двійники: базар, сусіди, посиденьки
 const VL_GAP_X := 7.25            # щілина між першим і другим ларьками: з-за хат — у прохід (хати стоять обабіч, тин не заважає)
 const VL_AISLE_Z := 3.16          # вісь проходу між рядами ларьків
@@ -2935,10 +3195,16 @@ func _vl_idle(s: Dictionary, delta: float) -> void:
 		s["guest"] = null
 		_upright(s, s["stall_p"], float(s["yaw0"]))
 		_play(s, String(s.get("idle", "")), 0.3)
+	if s.get("lesya", false) and String(s.get("want", "")) != "":
+		var wk := String(s["want"])
+		s.erase("want")
+		s["act_t"] = randf_range(10.0, 20.0)
+		_lesya_do(s, wk)
+		return
 	s["act_t"] = float(s.get("act_t", randf_range(15.0, 50.0))) - delta
 	if float(s["act_t"]) > 0.0:
 		return
-	s["act_t"] = randf_range(6.0, 15.0) if s.get("kid", false) else randf_range(50.0, 120.0)
+	s["act_t"] = randf_range(6.0, 15.0) if s.get("kid", false) else (randf_range(12.0, 30.0) if s.get("lesya", false) else randf_range(50.0, 120.0))
 	var mates: Array = []
 	for o in sellers:
 		if o.has("vl") and o["node"] != s["node"] and String(o.get("st", "")) == "stall" and o.get("guest") == null:
@@ -2946,6 +3212,9 @@ func _vl_idle(s: Dictionary, delta: float) -> void:
 				mates.append(o)
 	if s.get("kid", false):
 		_kid_pick(s, mates)
+		return
+	if s.get("lesya", false):
+		_lesya_pick(s, mates)
 		return
 	var r := randf()
 	if r < 0.45 or mates.is_empty():

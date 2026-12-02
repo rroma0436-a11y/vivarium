@@ -26,7 +26,7 @@ func _view_rect() -> Rect2:
 
 
 func _panel_rect() -> Rect2:
-	return Rect2(size.x * 0.5 - 150.0, size.y - 96.0, 300.0, 70.0)
+	return Rect2(size.x * 0.5 - 70.0, size.y - 38.0, 140.0, 30.0)
 
 
 func set_suspended(on: bool) -> void:
@@ -75,15 +75,15 @@ func _draw() -> void:
 	# прилади
 	var pr := _panel_rect()
 	var pb := StyleBoxFlat.new()
-	pb.bg_color = Color(0.08, 0.1, 0.14, 0.55)
-	pb.set_corner_radius_all(18)
+	pb.bg_color = Color(0.08, 0.1, 0.14, 0.4)
+	pb.set_corner_radius_all(9)
 	pb.border_color = Color(1, 1, 1, 0.35)
-	pb.set_border_width_all(2)
+	pb.set_border_width_all(1)
 	draw_style_box(pb, pr)
 	var w := pr.size.x / 3.0
 	var items := [["ВИСОТА", "%d м" % int(round(alt))], ["ШВИДК.", "%d км/г" % int(round(spd))], ["ГВИНТ", "%d%%" % int(round(rpm * 100.0))]]
 	for i in 3:
-		var cr := Rect2(pr.position.x + w * i, pr.position.y + 6, w, 24)
-		_text(cr, items[i][0], 15, Color(0.7, 0.85, 1.0, 0.9))
-		var vr2 := Rect2(pr.position.x + w * i, pr.position.y + 28, w, 34)
-		_text(vr2, items[i][1], 24, Color(0.55, 1.0, 0.65, 0.98) if i != 2 or rpm > 0.85 else Color(1.0, 0.8, 0.3, 0.98))
+		var cr := Rect2(pr.position.x + w * i, pr.position.y + 2, w, 11)
+		_text(cr, items[i][0], 8, Color(0.7, 0.85, 1.0, 0.9))
+		var vr2 := Rect2(pr.position.x + w * i, pr.position.y + 12, w, 17)
+		_text(vr2, items[i][1], 12, Color(0.55, 1.0, 0.65, 0.98) if i != 2 or rpm > 0.85 else Color(1.0, 0.8, 0.3, 0.98))

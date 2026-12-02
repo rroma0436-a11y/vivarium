@@ -11,6 +11,8 @@ var carry_l := 0.0      # те саме лівою рукою (річ у лів�
 var ride := 0.0          # верхи на драконі: ноги по боках спини, руки тримаються попереду
 var life := 0.0         # стоїть на місці: дихає, ледь гойдається, роззирається
 var lean := 0.0         # нахил тулуба вперед (радіани; трактор: тягнеться до керма, лізе вгору)
+var head_up := 0.0      # при нахилі тулуба голова піднімається (частка нахилу, 0.7 — майже вирівнює погляд)
+var grip := 0.0         # кисті стискаються в кулаки (на кермі велосипеда): вага 0..1 × вага руки в ik
 var swim := 0.0         # пливе (вага пози 0..1)
 var swim_move := 0.0    # 0 — тримається на воді (ноги «велосипед», долоні гребуть туди-сюди), 1 — пливе брасом
 var swim_ph := 0.0      # фаза гребка 0..1
@@ -28,6 +30,11 @@ func setup(sk: Skeleton3D) -> void:
 			"RightArm", "RightForeArm", "RightHand", "LeftArm", "LeftForeArm", "LeftHand", "Head", "Neck", "Spine", "Spine1", "Spine2",
 			"LeftToeBase", "RightToeBase", "Hips"]:
 		_b[key] = find(sk, key)
+	for sd in ["Left", "Right"]:
+		for f in ["Index", "Middle", "Ring", "Pinky"]:
+			for j in [1, 2, 3]:
+				var fk: String = sd + "Hand" + f + str(j)
+				_b[fk] = find(sk, fk)
 
 
 static func find(sk: Skeleton3D, key: String) -> int:
@@ -158,6 +165,9 @@ func _reach(sk: Skeleton3D) -> void:
 		# нахил ділимо між трьома хребцями — спина гнеться плавно
 		for b in ["Spine", "Spine1", "Spine2"]:
 			_rot(sk, b, side, lean / 3.0)
+		if head_up > 0.001:
+			_rot(sk, "Neck", side, -lean * head_up * 0.5)
+			_rot(sk, "Head", side, -lean * head_up * 0.5)
 	for key in ["LeftFoot", "RightFoot", "LeftHand", "RightHand"]:
 		if not ik.has(key):
 			continue
@@ -173,6 +183,11 @@ func _reach(sk: Skeleton3D) -> void:
 			pole = fwd + out * 0.12                           # коліно вперед
 		var c: Array = CHAINS[key]
 		_ik2(sk, c[0], c[1], c[2], inv * (e[0] as Vector3), pole, w)
+		if key.ends_with("Hand") and grip > 0.001:
+			var sd2: String = key.replace("Hand", "")
+			for f2 in ["Index", "Middle", "Ring", "Pinky"]:
+				for jj in [[1, 0.96], [2, 1.13], [3, 0.79]]:
+					_rot(sk, sd2 + "Hand" + f2 + str(jj[0]), side, float(jj[1]) * w * grip)
 		if key.ends_with("Foot"):
 			# ступня — носком уперед, ледь донизу (а не туди, куди дивиться гомілка)
 			_aim(sk, key, key.replace("Foot", "ToeBase"), fwd - up * 0.25, w)

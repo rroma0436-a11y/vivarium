@@ -40,6 +40,7 @@ const AIR_ROAD_W := 3.0
 const DRAGON_HOME := HANGAR
 const HELI_PAD := HANGAR + AIR_X * -30.0 + AIR_Z * -11.0         # майданчик гелікоптера: біля злітної смуги, східніше неї, за пісочною дорогою до ангара
 
+const DigField := preload("res://scripts/dig_field.gd")
 var world
 var _water_mats: Array = []
 var _obst: Array = []                          # [x, z, r, h]
@@ -72,6 +73,7 @@ func build(w) -> void:
 	_make_swamp()
 	_make_meadow(rng)
 	_make_airfield()
+	_make_dig_sites()
 	_make_sky_birds()
 	apply_view_ranges(self)
 	places = [
@@ -87,7 +89,13 @@ func build(w) -> void:
 		["Поле", Vector3(PLOW_FIELD.get_center().x, 0, PLOW_FIELD.get_center().y), 12.0],
 		["Грибний ліс", EAST_FOREST_C, 0.0],
 		["Базар", Vector3(0, 0, 182), 22.0],
+		["Хата лісника", ForesterSite.C, 0.0],
+		["Гелікоптер", HELI_PAD, 0.0],
 	]
+	if bazaar:
+		for b in bazaar.buildings:
+			if b["kind"] == "church":
+				places.append(["Церква", bazaar.building_center(b), 0.0])
 
 
 func register_obstacles() -> void:
@@ -1797,7 +1805,17 @@ const TRAILER_PARK := Vector3(-131.5, 0, 50.0)
 const EXCAV_POS := Vector3(-132.0, 0, 55.5)            # екскаватор: лівіше від трактора на 10 м (трактор дивиться на захід — ліворуч південь), під навісом
 
 
+func _make_dig_sites() -> void:
+	## За фермою: ділянка для копання (яма лишається) і осторонь — гора щебню (екскаватор бере й насипає).
+	for k in [["soil", DigField.SOIL_RECT], ["gravel", DigField.GRAVEL_RECT]]:
+		var f: Node3D = DigField.new()
+		f.setup(k[0], k[1])
+		world.yard_root.add_child(f)
+
+
 func _ok_tree(p: Vector3) -> bool:
+	if DigField.SOIL_RECT.grow(6.0).has_point(Vector2(p.x, p.z)) or DigField.GRAVEL_RECT.grow(6.0).has_point(Vector2(p.x, p.z)):
+		return false                           # ділянка копання й щебінь
 	if _near_forest_road(Vector2(p.x, p.z), 4.5):
 		return false                           # дорога до грибного лісу
 	if ORCHARD.grow(1.0).has_point(Vector2(p.x, p.z)):
@@ -2725,9 +2743,10 @@ static func apply_view_ranges(root: Node, max_size := 14.0, near := 60.0) -> voi
 
 # ------------------------------------------------------------------ бункер для зерна на фермі й засік біля млина
 const WHEAT_PLOW := Rect2(-27.0, -104.5, 14.5, 33.5)  # східна частина пшеничного поля (за дорогою) — її оре тракторист після обмолоту
-const BUNKER := Vector3(-152.5, 0, 43.2)              # бункер на ніжках (на захід від навісу), жолоб — на південь, до проїзду
-const BUNKER_SPOUT := Vector3(-152.5, 3.2, 46.8)      # кінець жолоба над проїздом (z = 46.8): сюди підставляють причіп
-const BUNKER_PIT := Vector3(-146.5, 0, 46.8)          # приймальна яма з ґраткою на проїзді: сюди висипають зерно з причепа
+const BUNKER := Vector3(-141.5, 0, 29.7)              # бункер на ніжках впритул до північного (заднього) забору: 30 м праворуч (на схід) від задніх воріт, якщо дивитись з ферми; жолоб — на південь, до проїзду вздовж забору
+const BUNKER_SPOUT := Vector3(-141.5, 3.2, 33.3)      # кінець жолоба над проїздом (z = 33.3): сюди підставляють причіп (трактор носом на схід)
+const BUNKER_PIT := Vector3(-147.5, 0, 33.3)          # приймальна яма з ґраткою на проїзді (на захід від бункера): сюди висипають зерно з причепа
+const BUNKER_LANE_Z := 33.3                            # проїзд до бункера — уздовж північного забору
 const MILL_BIN_SIDE := 5.2                             # засік — збоку млина (від осі дороги вбік), трохи нижче за схилом
 const MILL_BIN_ALONG := 1.0
 var bunker_stream: CPUParticles3D
@@ -2787,10 +2806,10 @@ func _make_grain_bunker() -> void:
 	bunker_stream.position = BUNKER_SPOUT - Vector3(0, 0.15, 0)
 	n.add_child(bunker_stream)
 	# ківшовий підйомник збоку бункера (від ями — під землею) і труба зверху в бункер
-	var ex := b + Vector3(1.95, 0, 0)
+	var ex := b + Vector3(-1.95, 0, 0)
 	n.add_child(Util.box(Vector3(0.5, 9.2, 0.5), metal, ex + Vector3(0, 4.6, 0)))
 	n.add_child(Util.box(Vector3(0.7, 0.6, 0.7), dark, ex + Vector3(0, 9.4, 0)))
-	n.add_child(Util.box(Vector3(1.9, 0.25, 0.25), dark, b + Vector3(1.0, 8.95, 0), Vector3(0, 0, -0.25)))
+	n.add_child(Util.box(Vector3(1.9, 0.25, 0.25), dark, b + Vector3(-1.0, 8.95, 0), Vector3(0, 0, 0.25)))
 	n.add_child(Util.box(Vector3(0.9, 0.8, 0.9), dark, ex + Vector3(0, 0.4, 0)))     # мотор підйомника
 	Obstacles.add_outer(ex.x, ex.z, 0.6, 9.0)
 	# приймальна яма: бетонна обв'язка й темна ґратка (по ній можна проїхати)

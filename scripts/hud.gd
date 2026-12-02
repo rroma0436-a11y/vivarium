@@ -6,6 +6,7 @@ signal action(name: String)            # кнопка дії: feed, lamp, cricke
 var title_font: Font
 var bold: Font
 var quest_label: Label
+var _quest_pop: PanelContainer
 var coins_label: Label
 var place_label: Label
 var place_provider: Callable          # назва місця, де Beep (подвір'я, село, річка…)
@@ -157,8 +158,26 @@ func _build_top() -> void:
 	place_label.add_theme_color_override("font_color", Color(0.45, 0.25, 0.6))
 	place.add_child(place_label)
 	top.add_child(place)
-	var q := PanelContainer.new()
-	q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# «Завдання» — кнопка; торкнувся — під смугою з'являється поточне завдання, торкнувся ще раз — зникає
+	var qb := Button.new()
+	qb.text = "Завдання"
+	qb.custom_minimum_size = Vector2(170, 0)
+	qb.add_theme_font_override("font", bold)
+	qb.add_theme_font_size_override("font_size", 24)
+	qb.focus_mode = Control.FOCUS_NONE
+	top.add_child(qb)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(gap)
+	_quest_pop = PanelContainer.new()
+	_quest_pop.anchor_left = 0.0
+	_quest_pop.anchor_right = 1.0
+	_quest_pop.offset_left = 260
+	_quest_pop.offset_right = -260
+	_quest_pop.offset_top = 88
+	_quest_pop.offset_bottom = 88
+	_quest_pop.visible = false
 	var qv := VBoxContainer.new()
 	var qt := Label.new()
 	qt.text = "Завдання"
@@ -170,8 +189,14 @@ func _build_top() -> void:
 	quest_label.add_theme_font_size_override("font_size", 21)
 	quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	qv.add_child(quest_label)
-	q.add_child(qv)
-	top.add_child(q)
+	_quest_pop.add_child(qv)
+	add_child(_quest_pop)
+	qb.pressed.connect(func():
+		var au = get_node_or_null("/root/Main/Audio")
+		if au:
+			au.play("click", -6.0)
+		_quest_pop.visible = not _quest_pop.visible
+		_quest_pop.reset_size())
 	var c := PanelContainer.new()
 	coins_label = Label.new()
 	coins_label.add_theme_font_override("font", bold)
@@ -196,6 +221,7 @@ func _build_top() -> void:
 	status_label.add_theme_font_size_override("font_size", 18)
 	sp.add_child(status_label)
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sp.visible = false                    # стан Біма/Лимончика більше не показуємо
 	add_child(sp)
 
 
@@ -331,7 +357,7 @@ func _close_dialog() -> void:
 
 
 func dialog_open() -> bool:
-	for m in [beep_menu, grandpa_menu, kid_menu, girl_menu, tractor_menu, granny_menu, hitch_menu, choice_menu, shepherd_menu, groom_menu, gv_menu, sanya_menu, vasyl_menu]:
+	for m in [beep_menu, grandpa_menu, kid_menu, girl_menu, tractor_menu, granny_menu, hitch_menu, choice_menu, shepherd_menu, groom_menu, gv_menu, sanya_menu, vasyl_menu, blacksmith_menu]:
 		if m != null and is_instance_valid(m) and m.visible:
 			return true
 	return dialog.visible
@@ -362,6 +388,7 @@ func _build_beep_menu() -> void:
 	gv_menu = _make_menu("Гвинтику, що робитимеш з технікою?", GV_ITEMS, Color(0.4, 0.5, 0.6), _worker_items)
 	sanya_menu = _make_menu("Саню, що робитимеш на тракторі?", SANYA_ITEMS, Color(0.8, 0.28, 0.2), _worker_items)
 	vasyl_menu = _make_menu("Василю, що робитимеш на комбайні?", VASYL_ITEMS, Color(0.85, 0.6, 0.15), _worker_items)
+	blacksmith_menu = _make_menu("Гнате, що робитимемо в кузні?", BLACKSMITH_ITEMS, Color(0.78, 0.4, 0.15), _worker_items)
 	girl_menu = _make_menu("Ніка", GIRL_ITEMS, Color(0.85, 0.3, 0.4), _girl_items, 3)
 	tractor_menu = _make_menu("Трактор Червоненький", TRACTOR_ITEMS, Color(0.8, 0.28, 0.2), _tr_items)
 	hitch_menu = _make_menu("Причепи трактора", HITCH_ITEMS, Color(0.3, 0.45, 0.7), _th_items)
@@ -511,11 +538,18 @@ const VASYL_ITEMS := [
 	["vs_grandpa", "Змолотити діду", Color(0.75, 0.5, 0.3)],
 ]
 var vasyl_menu: Control
+const BLACKSMITH_ITEMS := [
+	["sm_talk", "Поговорити", Color(0.45, 0.6, 0.75)],
+	["sm_shoe", "Викувати підкову", Color(0.6, 0.6, 0.65)],
+	["sm_sharpen", "Нагострити інструмент", Color(0.55, 0.45, 0.35)],
+	["sm_bellows", "Роздмухати горно", Color(0.9, 0.45, 0.15)],
+]
+var blacksmith_menu: Control
 
 
 func show_worker_menu(who: String) -> void:
 	## Меню працівників ферми: пастух, конюх, Гвинтик, тракторист, комбайнер.
-	_open_menu({"shepherd": shepherd_menu, "groom": groom_menu, "gvintyk": gv_menu, "sanya": sanya_menu, "vasyl": vasyl_menu}[who])
+	_open_menu({"shepherd": shepherd_menu, "groom": groom_menu, "gvintyk": gv_menu, "sanya": sanya_menu, "vasyl": vasyl_menu, "blacksmith": blacksmith_menu}[who])
 
 var girl_menu: Control
 var _girl_items := {}
@@ -698,6 +732,8 @@ func refresh() -> void:
 	if not q.is_empty() and q["where"] != "" and q["where"] != loc:
 		qt += "   →  " + ("Подвір'я" if q["where"] == "yard" else "Хата")
 	quest_label.text = qt
+	if _quest_pop and _quest_pop.visible:
+		_quest_pop.reset_size()
 	var p: Dictionary = s["puppy"]
 	var g: Dictionary = s["gecko"]
 	if loc == "yard":
@@ -713,7 +749,7 @@ func refresh() -> void:
 
 
 # ------------------------------------------------------------------ мапа в кутку
-const MAP_RECT := Rect2(-200, -150, 400, 400)     # x, z світу, які показує мапа (з базаром за річкою)
+const MAP_RECT := Rect2(-360, -470, 720, 720)     # x, z світу, які показує мапа (від грибного лісу з хатою лісника на півночі до базару за річкою)
 var _map_tex: TextureRect
 var _map_dot: Control
 var _map_big := false
@@ -743,7 +779,7 @@ func build_minimap(outer, yard: Rect2) -> void:
 	## Маленька мапа: подвір'я, дорога, село, річка, ставок, поле, вітряк, ліс; точка — Beep.
 	## Торкнешся мапи — Beep летить туди.
 	_yard = yard
-	var img := _paint_map(MAP_RECT, 512, false)
+	var img := _paint_map(MAP_RECT, 1024, false)
 	_tex_far = ImageTexture.create_from_image(img)
 	_tex_near = ImageTexture.create_from_image(_paint_map(NEAR_RECT, 512, true))
 	# рамка
@@ -816,7 +852,7 @@ func open_big_map() -> void:
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(t)
 		var hint := Label.new()
-		hint.text = "торкнись — Beep полетить туди  "
+		hint.text = "торкнись — Ніка опиниться там  "
 		hint.add_theme_font_size_override("font_size", 17)
 		hint.add_theme_color_override("font_color", Color(0.5, 0.42, 0.6))
 		top.add_child(hint)
@@ -1081,6 +1117,29 @@ func _paint_map(R: Rect2, S: int, near: bool) -> Image:
 	for h in outer.houses:
 		disc.call(h[0], h[1], 3.0, Color(0.85, 0.45, 0.35))
 	disc.call(-14, 15.5, 3.0, Color(0.85, 0.45, 0.35))
+	if outer.bazaar:
+		# базар: хати, ларьки, церква (за справжніми розмірами будівель)
+		for bd in outer.bazaar.buildings:
+			var kind: String = bd["kind"]
+			var bnode := bd["node"] as Node3D
+			var bbox: AABB = bd["box"]
+			if bnode == null or bbox.size == Vector3.ZERO:
+				continue
+			var bc: Vector3 = outer.bazaar.building_center(bd)
+			var hs := maxf(1.3, maxf(bbox.size.x, bbox.size.z) * bnode.global_transform.basis.get_scale().x * 0.5)
+			var bcol := Color(0.85, 0.45, 0.35)
+			if kind == "stall":
+				bcol = Color(0.95, 0.65, 0.25)
+			elif kind == "church":
+				bcol = Color(0.96, 0.9, 0.55)
+				hs = maxf(hs, 4.0)
+			elif kind == "shed":
+				bcol = Color(0.6, 0.42, 0.28)
+			rectm.call(bc.x - hs, bc.z - hs, bc.x + hs, bc.z + hs, bcol)
+	# хата лісника в північному лісі й гелікоптерний майданчик
+	rectm.call(ForesterSite.C.x - 3.5, ForesterSite.C.z - 3.0, ForesterSite.C.x + 3.5, ForesterSite.C.z + 3.0, Color(0.55, 0.35, 0.2))
+	disc.call(outer.HELI_PAD.x, outer.HELI_PAD.z, 5.2, Color(0.5, 0.51, 0.52))
+	disc.call(outer.HELI_PAD.x, outer.HELI_PAD.z, 3.6, Color(0.96, 0.8, 0.12))
 	if near:
 		# будівлі подвір'я
 		rectm.call(-3.0, -11.8, 3.0, -7.4, Color(0.95, 0.78, 0.35))          # хата (стріха)
@@ -1139,6 +1198,8 @@ var _sky_seen := 0.0
 
 
 func show_sky_button(on: bool, looking_up: bool) -> void:
+	if true:
+		return                            # кнопку «Небо» прибрано
 	## Кнопка «Небо» праворуч: задерти погляд угору (і назад). Викликається щокадру, поки граєш Нікою;
 	## якщо перестали викликати — ховається сама.
 	if _sky_btn == null:

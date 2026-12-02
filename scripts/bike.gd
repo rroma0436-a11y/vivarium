@@ -18,6 +18,7 @@ var _grip := [Vector3.ZERO, Vector3.ZERO]          # точки руків'їв 
 var _wheel_a := 0.0
 var _steer := 0.0
 var size := 1.0                                   # більший велосипед (для працівників ферми) — ставити до setup()
+var seat_override := Vector3.ZERO                # свої стегна на сідлі (у системі велосипеда, без size) — для Ніки
 var pickable := true                              # Ніка може сісти (лише її велосипед)
 
 
@@ -46,6 +47,8 @@ func setup() -> bool:
 
 
 func seat_local() -> Vector3:
+	if seat_override != Vector3.ZERO:
+		return seat_override
 	return SEAT_HIPS * size
 
 

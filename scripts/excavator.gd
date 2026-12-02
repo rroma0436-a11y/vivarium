@@ -4,6 +4,7 @@ extends Node3D
 ## кабіна повертається на 360°, стріла, рукоять і ківш рухаються гідроциліндрами, ківш копає землю
 ## (ями, брязкіт землі, насип там, де висипала). Де Ніка злізла — там екскаватор і стоїть.
 
+const DigField := preload("res://scripts/dig_field.gd")
 const S := 1.2                                    # у скільки разів модель більша за Blender (кабіна під зріст Ніки)
 const SWING_G := Vector3(0.0, 1.0, 0.1)           # вісь повороту кабіни у системі glTF
 const BOOM_R := [-52.0, 14.0]                     # межі кутів у градусах (як у Blender: + стріла вгору, рукоять вперед, ківш висипає)
@@ -60,6 +61,8 @@ var _ptotal := 1.0
 var _dust: CPUParticles3D
 var _load_mesh: MeshInstance3D
 var _pits: Array = []
+var _dirt: StandardMaterial3D
+var _load_kind := "soil"                          # що в ковші: soil / gravel
 var _heaps: Array = []                            # [вузол, обсяг]
 var _last_pit := Vector3(INF, 0, INF)
 var _auto_i := 0
@@ -137,6 +140,7 @@ func setup() -> bool:
 
 func _make_fx() -> void:
 	var dirt := Util.mat(Color(0.36, 0.25, 0.15), 1.0)
+	_dirt = dirt
 	_dust = CPUParticles3D.new()
 	_dust.amount = 26
 	_dust.lifetime = 0.8
@@ -302,24 +306,39 @@ func work(dt: float, inp: Dictionary) -> void:
 	var prev := [_bm, _ar, _bk]
 	_set_pose()
 	var h := tip_height()
-	if h < DIG_DEPTH and h < before:
+	var tg := tip_global()
+	var fld = DigField.at(tg.x, tg.z)
+	var lim := DIG_DEPTH
+	if fld:
+		lim = fld.floor_h - 0.05                          # на ділянці копання — глибока яма, у щебні — до землі
+	if h < lim and h < before:
 		# ківш упирається в дно ями — нижче не йде (але тягнути рукоять і загрібати можна)
 		_bm = prev[0]
 		_ar = prev[1]
 		_bk = prev[2]
 		_set_pose()
 		h = tip_height()
-	touching = h < 0.1
+		tg = tip_global()
+		fld = DigField.at(tg.x, tg.z)
+	var surf := 0.0
+	if fld:
+		surf = fld.height_at(tg.x, tg.z)
+	touching = h < surf + 0.1
 	var moving := absf(si) + absf(bi) + absf(ai) + absf(ki) > 0.1 or auto_dig
 	var scoop := touching and moving and (ai < -0.1 or ki < -0.1 or flag == "scoop" or (not auto_dig and (absf(si) > 0.1 or bi < -0.1)))
 	_dust.emitting = touching and moving
 	if touching and moving:
-		_dig_pit()
+		if fld:
+			fld.carve(tg, tg.y, 0.9)
+		else:
+			_dig_pit()
+	if scoop and flag != "dump":
+		_set_load_kind(fld.kind if fld else "soil")
 	if scoop and flag != "dump":
 		load_k = minf(1.0, load_k + dt * 0.45)
 	if flag == "scoop":
 		load_k = minf(1.0, load_k + dt * 0.9)
-	var dumping := load_k > 0.02 and h > 0.2 and (flag == "dump" or (not auto_dig and ki > 0.1 and _bk > deg_to_rad(15.0)))
+	var dumping := load_k > 0.02 and h > surf + 0.2 and (flag == "dump" or (not auto_dig and ki > 0.1 and _bk > deg_to_rad(15.0)))
 	if dumping:
 		var amount := minf(load_k, dt * 0.7)
 		load_k -= amount
@@ -392,8 +411,20 @@ func _dig_pit() -> void:
 			old.queue_free()
 
 
+func _set_load_kind(k: String) -> void:
+	if k == _load_kind or _dirt == null:
+		return
+	_load_kind = k
+	_dirt.albedo_color = Color(0.62, 0.61, 0.58) if k == "gravel" else Color(0.36, 0.25, 0.15)
+
+
 func _dump(amount: float) -> void:
 	var p := tip_global()
+	var fl = DigField.at(p.x, p.z)
+	if fl:
+		fl.bump(p, amount)                                # на ділянці — насипом у рельєф
+		_dust.emitting = true
+		return
 	var heap: Node3D = null
 	for h in _heaps:
 		if is_instance_valid(h[0]) and Vector2(p.x - (h[0] as Node3D).global_position.x, p.z - (h[0] as Node3D).global_position.z).length() < 0.9:
@@ -409,7 +440,7 @@ func _dump(amount: float) -> void:
 		cm.height = 0.5
 		cm.radial_segments = 12
 		m.mesh = cm
-		m.material_override = Util.mat(Color(0.4, 0.28, 0.17), 1.0)
+		m.material_override = Util.mat(Color(0.62, 0.61, 0.58) if _load_kind == "gravel" else Color(0.4, 0.28, 0.17), 1.0)
 		get_parent().add_child(m)
 		m.global_position = Vector3(p.x, _ground_y(), p.z)
 		var h2 := [m, amount * 0.35]

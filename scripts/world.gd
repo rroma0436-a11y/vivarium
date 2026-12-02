@@ -355,6 +355,10 @@ void fragment() {
 	if (abs(p.y - 102.0) < 4.0 || length(max(wq, vec2(0.0))) + min(max(wq.x, wq.y), 0.0) - 6.0 < 0.0 || ssd < 0.0) {
 		discard;
 	}
+	// DigField (dig_field.gd): ділянка копання й гора щебню — землі тут нема, замість неї рельєф ділянки
+	if (min(max(abs(p.x + 72.0) - 7.97, abs(p.y - 66.0) - 5.97), max(abs(p.x + 100.0) - 5.97, abs(p.y - 66.0) - 5.97)) < 0.0) {
+		discard;
+	}
 	float n = nz(p * 0.18) * 0.55 + nz(p * 0.7) * 0.3 + nz(p * 3.0) * 0.15;
 	vec3 g = mix(grass_a, grass_b, n);
 	vec3 gt = texture(grass_tex, p / 3.2).rgb;
