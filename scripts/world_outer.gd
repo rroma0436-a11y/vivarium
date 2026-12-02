@@ -111,7 +111,7 @@ func place_name(p: Vector3) -> String:
 		return "Річка"
 	var bb = bazaar.building_at(p) if bazaar else null
 	if bb:
-		return {"house": "Хата", "church": "Церква", "stall": "Ларьок"}.get(bb["kind"], "Базар")
+		return {"house": "Хата", "church": "Церква", "stall": "Ларьок", "clinic": "Медпункт"}.get(bb["kind"], "Базар")
 	if BAZAAR_AREA.has_point(Vector2(p.x, p.z)):
 		return "Базар" if absf(p.x) < 9.0 and p.z > 160.0 and p.z < 200.0 else "Вулиця біля базару"
 	if in_east_forest(Vector2(p.x, p.z)):

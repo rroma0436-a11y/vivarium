@@ -357,7 +357,7 @@ func _close_dialog() -> void:
 
 
 func dialog_open() -> bool:
-	for m in [beep_menu, grandpa_menu, kid_menu, girl_menu, tractor_menu, granny_menu, hitch_menu, choice_menu, shepherd_menu, groom_menu, gv_menu, sanya_menu, vasyl_menu, blacksmith_menu]:
+	for m in [beep_menu, grandpa_menu, kid_menu, girl_menu, tractor_menu, granny_menu, hitch_menu, choice_menu, shepherd_menu, groom_menu, gv_menu, sanya_menu, vasyl_menu, blacksmith_menu, nurse_menu]:
 		if m != null and is_instance_valid(m) and m.visible:
 			return true
 	return dialog.visible
@@ -389,6 +389,7 @@ func _build_beep_menu() -> void:
 	sanya_menu = _make_menu("Саню, що робитимеш на тракторі?", SANYA_ITEMS, Color(0.8, 0.28, 0.2), _worker_items)
 	vasyl_menu = _make_menu("Василю, що робитимеш на комбайні?", VASYL_ITEMS, Color(0.85, 0.6, 0.15), _worker_items)
 	blacksmith_menu = _make_menu("Гнате, що робитимемо в кузні?", BLACKSMITH_ITEMS, Color(0.78, 0.4, 0.15), _worker_items)
+	nurse_menu = _make_menu("Тітко Уляно, що робитимемо в медпункті?", NURSE_ITEMS, Color(0.8, 0.2, 0.22), _worker_items)
 	girl_menu = _make_menu("Ніка", GIRL_ITEMS, Color(0.85, 0.3, 0.4), _girl_items, 3)
 	tractor_menu = _make_menu("Трактор Червоненький", TRACTOR_ITEMS, Color(0.8, 0.28, 0.2), _tr_items)
 	hitch_menu = _make_menu("Причепи трактора", HITCH_ITEMS, Color(0.3, 0.45, 0.7), _th_items)
@@ -545,11 +546,19 @@ const BLACKSMITH_ITEMS := [
 	["sm_bellows", "Роздмухати горно", Color(0.9, 0.45, 0.15)],
 ]
 var blacksmith_menu: Control
+const NURSE_ITEMS := [
+	["md_talk", "Поговорити", Color(0.45, 0.6, 0.75)],
+	["md_check", "Оглянути мене", Color(0.8, 0.25, 0.25)],
+	["md_vitamin", "Дати вітамінку", Color(0.95, 0.6, 0.15)],
+	["md_meds", "Розкласти ліки", Color(0.35, 0.6, 0.55)],
+	["md_couch", "Застелити кушетку", Color(0.55, 0.65, 0.8)],
+]
+var nurse_menu: Control
 
 
 func show_worker_menu(who: String) -> void:
 	## Меню працівників ферми: пастух, конюх, Гвинтик, тракторист, комбайнер.
-	_open_menu({"shepherd": shepherd_menu, "groom": groom_menu, "gvintyk": gv_menu, "sanya": sanya_menu, "vasyl": vasyl_menu, "blacksmith": blacksmith_menu}[who])
+	_open_menu({"shepherd": shepherd_menu, "groom": groom_menu, "gvintyk": gv_menu, "sanya": sanya_menu, "vasyl": vasyl_menu, "blacksmith": blacksmith_menu, "nurse": nurse_menu}[who])
 
 var girl_menu: Control
 var _girl_items := {}

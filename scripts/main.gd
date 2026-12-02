@@ -5384,7 +5384,7 @@ func _kid_menu(sd: Dictionary) -> void:
 			sleepy = "Я зараз… тільки встану…"
 	if sleepy != "":
 		bz.seller_say(sd["node"], sleepy)
-		hud.toast(bz.KID_NAME + ": " + sleepy, 2.8)
+		hud.toast(String(sd.get("name", bz.KID_NAME)) + ": " + sleepy, 2.8)
 		sd["talk_t"] = 2.5
 		return
 	bz.seller_say(sd["node"], "Привіт, Ніко! У що граємо?")
@@ -5395,7 +5395,7 @@ func _kid_menu(sd: Dictionary) -> void:
 		["kd_run", "Побігли на базар!", Color(0.55, 0.6, 0.3)],
 		["kd_candy", "Пригостити цукеркою — %d грн" % KID_CANDY_PRICE, Color(0.8, 0.4, 0.55)],
 	]
-	hud.show_choice("%s — у тебе %d грн" % [bz.KID_NAME, int(Game.state["coins"])], items, Color(0.35, 0.65, 0.8))
+	hud.show_choice("%s — у тебе %d грн" % [String(sd.get("name", bz.KID_NAME)), int(Game.state["coins"])], items, Color(0.35, 0.65, 0.8))
 
 
 func _kid_do(id: String) -> void:
@@ -5405,10 +5405,11 @@ func _kid_do(id: String) -> void:
 		return
 	match id:
 		"kd_talk":
-			var pair: Array = bz.KID_TALK[randi() % bz.KID_TALK.size()]
+			var talk: Array = sd.get("talk_pairs", bz.KID_TALK)
+			var pair: Array = talk[randi() % talk.size()]
 			audio.play("question", -8.0, 1.2)
 			hud.show_dialog("Ніка", String(pair[0]), _portrait("Ніка"))
-			hud.show_dialog(bz.KID_NAME, String(pair[1]), null, func(): bz.seller_talk_end(sd), false)
+			hud.show_dialog(String(sd.get("name", bz.KID_NAME)), String(pair[1]), null, func(): bz.seller_talk_end(sd), false)
 			bz.seller_say(sd["node"], String(pair[1]))
 		"kd_tag":
 			girl.say("Ану, наздожену!", 2.0)
@@ -5423,7 +5424,7 @@ func _kid_do(id: String) -> void:
 				return
 			Game.add_coins(-KID_CANDY_PRICE)
 			audio.play("coins", -8.0)
-			girl.say("Тримай цукерку, Андрійку!", 2.2)
+			girl.say("Тримай цукерку, %s!" % String(sd.get("voc", "Андрійку")), 2.2)
 			bz.seller_say(sd["node"], String(bz.KID_CANDY[randi() % bz.KID_CANDY.size()]))
 			get_tree().create_timer(3.0).timeout.connect(func(): bz.seller_talk_end(sd))
 

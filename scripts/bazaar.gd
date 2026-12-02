@@ -190,6 +190,9 @@ func build() -> void:
 	_make_villagers()
 	_make_boy()
 	_make_lesya()
+	_make_wives()
+	_make_matushka()
+	_make_kostyk()
 	forester = ForesterHut.new()
 	forester.build(self)
 
@@ -1384,6 +1387,8 @@ func _routine(s: Dictionary, delta: float) -> void:
 		return
 	if s.get("kid", false):
 		_kid_tag_tick(s, delta)
+	if s.get("mat_pending", false):
+		_matushka_route(s)
 	var R: Dictionary = s["route"]
 	match String(s["st"]):
 		"":
@@ -1431,6 +1436,8 @@ func _routine(s: Dictionary, delta: float) -> void:
 			_lesya_in_hut(s, delta, h, work)
 		"cvisit":
 			_lesya_in_church(s, delta, h, work)
+		"med", "lake", "pwait", "play":
+			_away_tick(s, delta, work)
 		"stand":
 			s["stand_t"] = float(s["stand_t"]) - delta
 			if s["stand_t"] <= 0.0:
@@ -1480,7 +1487,10 @@ func _walk_step(s: Dictionary, delta: float) -> void:
 			"church":
 				_church_sit(s)
 			"retstreet", "lap":
+				s.erase("lake_y")
 				_at_stall(s)
+			"med", "lake", "play":
+				_away_arrive(s)
 			"hut":
 				_lesya_arrive_hut(s)
 			"cvisit":
@@ -1508,6 +1518,8 @@ func _walk_step(s: Dictionary, delta: float) -> void:
 	else:
 		hn.position = p + d * (stp / fd)
 		hn.rotation.y = lerp_angle(hn.rotation.y, atan2(d.x, d.z), 1.0 - exp(-delta * 8.0))
+	if s.get("lake_y", false):
+		hn.position.y = Util.bridge_y(hn.global_position)      # дорогою до ставка — через міст
 	s["pos"] = hn.global_position
 
 
@@ -2782,6 +2794,8 @@ func _make_boy() -> void:
 	hn.rotation.y = yaw0
 	sd["lines"] = KID_LINES
 	sd["voice"] = "vl_andriyko"
+	sd["name"] = KID_NAME
+	sd["voc"] = "Андрійку"
 	sd["h"] = KID_H
 	sd["route"] = r
 	sd["house"] = house
@@ -2813,7 +2827,19 @@ func _make_boy() -> void:
 
 
 func _kid_pick(s: Dictionary, mates: Array) -> void:
-	## Хлопець не сидить на місці: то біжить до ларька, то мчить у гості до сусідів, то робить коло базаром.
+	## Хлопець не сидить на місці: то біжить до ларька, то мчить у гості до сусідів, то робить коло базаром,
+	## то грається з другим хлопцем, то біжить селом, а часом — до ставка (з товаришем, якщо той вільний).
+	var bud := _kid_buddy(s)
+	var q := randf()
+	if not bud.is_empty() and q < 0.3:
+		_kid_play(s, bud)
+		return
+	if q < 0.42:
+		_kid_lake(s, bud if randf() < 0.6 else {})
+		return
+	if randf() < 0.3:
+		_kid_village_run(s)
+		return
 	var r := randf()
 	if r < 0.4:
 		_vl_market(s)
@@ -3042,7 +3068,7 @@ func _lesya_hut(s: Dictionary) -> void:
 func _lesya_arrive_hut(s: Dictionary) -> void:
 	var R: Dictionary = s["route"]
 	s["st"] = "hut"
-	s["hut_t"] = randf_range(25.0, 50.0)
+	s["hut_t"] = randf_range(60.0, 150.0) if s.get("wife", false) else randf_range(25.0, 50.0)      # господині вдома довше
 	s["pos"] = (s["node"] as Node3D).global_position
 	if s.get("hut_sit", false):
 		_upright(s, R["sit_at"], float(R["sit_yaw"]))
@@ -3204,7 +3230,7 @@ func _vl_idle(s: Dictionary, delta: float) -> void:
 	s["act_t"] = float(s.get("act_t", randf_range(15.0, 50.0))) - delta
 	if float(s["act_t"]) > 0.0:
 		return
-	s["act_t"] = randf_range(6.0, 15.0) if s.get("kid", false) else (randf_range(12.0, 30.0) if s.get("lesya", false) else randf_range(50.0, 120.0))
+	s["act_t"] = randf_range(6.0, 15.0) if s.get("kid", false) else (randf_range(12.0, 30.0) if (s.get("lesya", false) or s.get("wife", false)) else randf_range(50.0, 120.0))
 	var mates: Array = []
 	for o in sellers:
 		if o.has("vl") and o["node"] != s["node"] and String(o.get("st", "")) == "stall" and o.get("guest") == null:
@@ -3215,6 +3241,9 @@ func _vl_idle(s: Dictionary, delta: float) -> void:
 		return
 	if s.get("lesya", false):
 		_lesya_pick(s, mates)
+		return
+	if s.get("wife", false):
+		_wife_pick(s, mates)
 		return
 	var r := randf()
 	if r < 0.45 or mates.is_empty():
@@ -3312,3 +3341,386 @@ func _vl_act(s: Dictionary, delta: float) -> void:
 		_vl_talk(s, delta)
 		if a <= 0.0:
 			_vl_back(s)
+
+
+# ------------------------------------------------------------------ господині: удома, часом — на базар, до церкви й у медпункт
+## Моделі з Meshy (assets/models/<id>.glb), скелет Mixamo. Живуть у хатах задніх вулиць (де вже хтось живе — ділять ліжко).
+const WIVES := [
+	{"id": "zoya", "name": "Зоя", "hut": "Хата_03", "h": 1.64, "side": -1.6, "voice": "vl_zoya",
+		"lines": ["Добрий день, Ніко! Я Зоя, Орисина сестра.", "Тісто підходить — треба до печі бігти!", "Заходь, у нас завжди пиріжки знайдуться."]},
+	{"id": "paraska", "name": "Параска", "hut": "Хата_05", "h": 1.6, "side": 1.6, "voice": "vl_paraska",
+		"lines": ["Здрастуй, дитинко! Я баба Параска.", "Мій онук Костик знов десь бігає — не бачила?", "Старість — не радість, та з онуком весело."]},
+	{"id": "halya", "name": "Галя", "hut": "Хата_Зелена_03", "h": 1.68, "side": 1.6, "voice": "vl_halya",
+		"lines": ["Привіт, Ніко! Я Галя, Явдошина донька.", "Мама трави сушить, а я по господарству.", "Піду на базар — може, стрічку нову куплю."]},
+	{"id": "khrystia", "name": "Христя", "hut": "Хата_Зелена_04", "h": 1.66, "side": -1.6, "voice": "vl_khrystia",
+		"lines": ["Добрий день, Ніко! Я Христя, Левкова жінка.", "Левко на рибу пішов, а я на господарстві.", "Чоловік рибу ловить, а я юшку варю!"]},
+	{"id": "kylyna", "name": "Килина", "hut": "Хата_Зелена_05", "h": 1.62, "side": 1.6, "voice": "vl_kylyna",
+		"lines": ["Доброго здоров'я, Ніко! Я Килина, Опанасова жінка.", "Медку б тобі — та Опанас усе на базар поніс.", "Хата чиста — і на душі світло."]},
+]
+const WIFE_CHAT := ["Ой, і не кажіть!", "А в мене борщ на печі!", "Ходила вчора до медпункту — сестричка добра там.",
+	"У неділю всі до церкви підемо?", "Дітвора наша знов до ставка бігала!", "Курей нагодувати ще треба."]
+const MED_LINES := ["Добрий день! Щось голова болить…", "Я по ліки для сусідки.", "Сестричко, тиск поміряйте, будь ласка."]
+
+
+func _share_bed(sd: Dictionary, house: Node3D, r: Dictionary) -> void:
+	## Ліжко одне на двох: хто вже живе в хаті, лягає ближче до стіни, новенький — з краю (лише коли їх двоє).
+	var others: Array = []
+	for o in sellers:
+		if o != sd and o.get("house") == house and o.has("route"):
+			others.append(o)
+	if others.size() != 1:
+		return
+	var mr: Dictionary = others[0]["route"]
+	if mr.has("bed_lat") and r.has("bed_lat"):
+		var lat: Vector3 = r["bed_lat"]
+		mr["bed_root"] = (mr["bed_root"] as Vector3) - lat * 0.22
+		r["bed_root"] = (r["bed_root"] as Vector3) + lat * 0.22
+
+
+func _resident(id: String, house: Node3D, h: float, side: float, chair: int, lines: Array, voice: String, off: float) -> Dictionary:
+	## Мешканець задньої вулиці з власною моделлю: хата, ліжко, місце біля хвіртки, рухи.
+	var r := _home_route(null, house, h, side, chair)
+	if r.is_empty():
+		return {}
+	var start: Vector3 = r["start"]
+	var fr: Vector3 = r["front"]
+	var sd := _add_folk(id, root, start, 0.0, h, String(lines[0]), false)
+	if sd.is_empty():
+		return {}
+	_share_bed(sd, house, r)
+	var hn: Node3D = sd["node"]
+	var yaw0 := atan2(fr.x, fr.z) + (0.4 if side > 0.0 else -0.4)
+	hn.position = start
+	hn.rotation.y = yaw0
+	sd["lines"] = lines
+	sd["voice"] = voice
+	sd["route"] = r
+	sd["house"] = house
+	sd["stall_p"] = start
+	sd["yaw0"] = yaw0
+	sd["st"] = ""
+	sd["off"] = off
+	var ap: AnimationPlayer = sd["ap"]
+	sd["walk"] = Models.find_anim(ap, ["walking", "walk"])
+	sd["run"] = Models.find_anim(ap, ["running", "run"])
+	sd["sit_anim"] = Models.find_anim(ap, ["stand_to_sit"])
+	sd["stand_anim"] = Models.find_anim(ap, ["sit_to_stand"])
+	if ap:
+		Models.set_loop(ap, [sd["walk"], sd["run"]])
+		if String(sd["sit_anim"]) != "":
+			ap.get_animation(sd["sit_anim"]).loop_mode = Animation.LOOP_NONE
+	return sd
+
+
+func _seat_next() -> int:
+	var n := 0
+	for o in sellers:
+		if o.has("seat"):
+			n += 1
+	return n % CHURCH_SEATS.size()
+
+
+func _make_wives() -> void:
+	var hs: Node = root.get_node_or_null("bz_houses")
+	if hs == null:
+		return
+	var k := 0
+	for w in WIVES:
+		var house := hs.get_node_or_null(String(w["hut"])) as Node3D
+		if house == null or not Models.exists(String(w["id"])):
+			continue
+		var sd := _resident(String(w["id"]), house, float(w["h"]), float(w["side"]), 2, w["lines"], String(w["voice"]), 0.9 + k * 0.1)
+		if sd.is_empty():
+			continue
+		sd["name"] = String(w["name"])
+		sd["vl"] = true
+		sd["wife"] = true
+		sd["chat_lines"] = WIFE_CHAT
+		sd["buy_hi"] = "Добрий день! Що сьогодні свіженького?"
+		sd["buy_bye"] = "Дякую! Гарної торгівлі!"
+		sd["church"] = true                          # у неділю — на службу
+		sd["seat"] = _seat_next()
+		k += 1
+
+
+func _wife_pick(s: Dictionary, mates: Array) -> void:
+	## Господиня здебільшого вдома: у хаті, у дворі; часом — на базар, до церкви, у медпункт чи до сусідки.
+	var r := randf()
+	if r < 0.32:
+		_lesya_do(s, "hut")
+	elif r < 0.52:
+		_lesya_do(s, "yard")
+	elif r < 0.62:
+		_lesya_do(s, "street")
+	elif r < 0.76:
+		_lesya_do(s, "market")
+	elif r < 0.85:
+		_lesya_do(s, "church")
+	elif r < 0.93 and _wife_med(s):
+		pass
+	elif not mates.is_empty():
+		_vl_visit(s, mates[randi() % mates.size()])
+	else:
+		_lesya_do(s, "hut")
+
+
+var _med_tried := false
+var _med_box := AABB()
+
+
+func _med_point(from: Vector3) -> Vector3:
+	## Де стати біля медпункту (у системі root): з боку села, за 1.5 м від стін. Немає медпункту — INF.
+	if not _med_tried:
+		_med_tried = true
+		var n: Node = null
+		for pat in ["*едпункт*", "*medpunkt*", "*Medpunkt*", "*clinic*"]:
+			n = get_tree().root.find_child(pat, true, false)
+			if n != null:
+				break
+		if n is Node3D:
+			var box := AABB((n as Node3D).global_position, Vector3.ZERO)
+			for c in (n as Node3D).find_children("*", "MeshInstance3D", true, false):
+				var mi := c as MeshInstance3D
+				var a := mi.get_aabb()
+				for i in 8:
+					box = box.expand(mi.global_transform * a.get_endpoint(i))
+			_med_box = box
+	if not _med_box.has_volume() and _med_box.position == Vector3.ZERO:
+		return Vector3.INF
+	var c := root.to_local(_med_box.get_center())
+	c.y = 0.0
+	var d := from - c
+	d.y = 0.0
+	if d.length() < 0.1:
+		return Vector3.INF
+	var half := maxf(_med_box.size.x, _med_box.size.z) * 0.5
+	return c + d.normalized() * (half + 1.5)
+
+
+func _wife_med(s: Dictionary) -> bool:
+	var st0: Vector3 = s["stall_p"]
+	var t := _med_point(st0)
+	if t == Vector3.INF:
+		return false
+	s["partner"] = null
+	_vl_go(s, [st0, t], "med")
+	return true
+
+
+func _away_arrive(s: Dictionary) -> void:
+	## Дійшов(ла): медпункт, ставок або місце гри.
+	var g := String(s["goal"])
+	s["pos"] = (s["node"] as Node3D).global_position
+	_play(s, String(s.get("idle", "")), 0.3)
+	match g:
+		"med":
+			s["st"] = "med"
+			s["aw_t"] = randf_range(20.0, 40.0)
+			_vl_say(s, String(MED_LINES[randi() % MED_LINES.size()]))
+		"lake":
+			s["st"] = "lake"
+			s["aw_t"] = float(s.get("lake_t", randf_range(25.0, 45.0)))
+			(s["node"] as Node3D).rotation.y = PI                   # лицем до води (на захід)
+			_vl_say(s, String(KID_LAKE[randi() % KID_LAKE.size()]))
+		"play":
+			s["st"] = "pwait"
+			s["aw_t"] = 30.0
+
+
+func _away_tick(s: Dictionary, delta: float, work: bool) -> void:
+	s["aw_t"] = float(s.get("aw_t", 0.0)) - delta
+	var st := String(s["st"])
+	if st == "pwait":
+		var b = s.get("mate")
+		if b != null and String((b as Dictionary).get("st", "")) in ["pwait", "play"]:
+			_kid_play_start(s, b)
+			return
+	elif st == "play":
+		var hn: Node3D = s["node"]
+		var r := 2.0
+		s["pang"] = float(s["pang"]) + KID_RUN * 0.8 / r * delta
+		var a: float = s["pang"]
+		var c: Vector3 = s["pc"]
+		hn.position = c + Vector3(cos(a), 0, sin(a)) * r
+		hn.rotation.y = atan2(-sin(a), cos(a))              # біжить по колу (дотична)
+		s["pos"] = hn.global_position
+		s["chat_t"] = float(s.get("chat_t", 2.0)) - delta
+		if float(s["chat_t"]) <= 0.0:
+			s["chat_t"] = randf_range(4.0, 8.0)
+			_vl_say(s, String(KID_PLAY[randi() % KID_PLAY.size()]))
+	elif st == "lake" and float(s["aw_t"]) > 5.0:
+		s["chat_t"] = float(s.get("chat_t", 6.0)) - delta
+		if float(s["chat_t"]) <= 0.0:
+			s["chat_t"] = randf_range(7.0, 12.0)
+			_vl_say(s, String(KID_LAKE[randi() % KID_LAKE.size()]))
+	if float(s["aw_t"]) <= 0.0 or not work:
+		s["mate"] = null
+		if st == "lake":
+			s["lake_y"] = true
+		_vl_back(s)
+
+
+# ------------------------------------------------------------------ матушка: удень у церкві поруч із батюшкою, увечері — додому
+const MAT_ID := "matushka"
+const MAT_HUT := "Хата_04"
+const MAT_H := 1.64
+const MAT_LINES := ["Мир тобі, Ніко! Я матушка Ольга, батюшки Павла дружина.", "Помолися — і на серці легше стане.",
+	"Свічечку постав, дитино, за рідних.", "Ми з батюшкою щодня тут, у храмі."]
+
+
+func _make_matushka() -> void:
+	var hs: Node = root.get_node_or_null("bz_houses")
+	var house := (hs.get_node_or_null(MAT_HUT) as Node3D) if hs else null
+	if house == null or not Models.exists(MAT_ID):
+		return
+	var sd := _resident(MAT_ID, house, MAT_H, 1.6, 2, MAT_LINES, "vl_matushka", 0.15)
+	if sd.is_empty():
+		return
+	sd["name"] = "Матушка Ольга"
+	sd["mat_pending"] = true
+	_matushka_route(sd)
+
+
+func _matushka_route(s: Dictionary) -> void:
+	## Удень її місце — у церкві праворуч від батюшки; дорога: хата → вулиця → прохід між ларьками → церква.
+	var g := _church_geo()
+	if g.is_empty():
+		return
+	var misc: Node = root.get_node_or_null("bz_misc")
+	var ch: Node3D = (misc.get_node_or_null("Церква") as Node3D) if misc else null
+	if ch == null:
+		return
+	s.erase("mat_pending")
+	var f := func(x: float, z: float) -> Vector3: return _rl(ch, Vector3(x, CHURCH_FLOOR, z))
+	var spot: Vector3 = f.call(1.0, -0.05)
+	var dir: Vector3 = f.call(0.0, 1.0) - f.call(0.0, 0.0)
+	var R: Dictionary = s["route"]
+	var hut: Array = R["pts"]
+	var st0: Vector3 = hut[0]
+	var pts: Array = [spot, f.call(0.0, 0.9), g["inside"], g["door_at"], g["door_out"], g["ramp"], g["gate_in"], g["gate_at"], g["gate_out"],
+		Vector3(VL_GAP_X, 0, VL_AISLE_Z), Vector3(VL_GAP_X, 0, st0.z)]
+	pts.append_array(hut)
+	R["pts"] = pts
+	s["stall_p"] = spot
+	s["yaw0"] = atan2(dir.x, dir.z)                       # лицем до людей, як і батюшка
+	if String(s.get("st", "")) == "stall":
+		_at_stall(s)
+
+
+# ------------------------------------------------------------------ Костик: онук баби Параски — бігає селом, грається з Андрійком, бігає до ставка
+const KOSTYK_ID := "kostyk"
+const KOSTYK_HUT := "Хата_05"
+const KOSTYK_H := 1.3
+const KOSTYK_LINES := ["Привіт! Я Костик, бабусі Параски онук!", "Ми з Андрійком наввипередки бігаємо!", "А я до ставка бігав — там жаби квакають!"]
+const KOSTYK_TALK := [
+	["Привіт, Костику! Що робиш?", "Бігаю! А потім з Андрійком до ставка підемо."],
+	["А де твоя бабуся?", "Баба Параска вдома, пиріжки пече. Або на базар пішла."],
+	["Що є біля ставка?", "Жаби, рибки й гуси! Тільки бабуся каже далеко не заходити."],
+	["З ким ти дружиш?", "З Андрійком! Він швидкий, але я швидший… інколи."],
+]
+const KOSTYK_CHAT := ["Наввипередки!", "А в ставку риба плюснула!", "Бабусю, я скоро!", "Андрійку, біжи сюди!"]
+const KID_LAKE := ["Ух, яка вода!", "Дивись, риба плюснула!", "Жабка! Он, на березі!", "Кидаймо камінці!", "Холоднюща вода!"]
+const KID_PLAY := ["Не впіймаєш!", "Я швидший!", "Ану, доганяй!", "Ха-ха, ледь не впіймав!", "Стій, моя черга!"]
+const PLAY_C := Vector3(27.0, 0, 3.16)                    # де хлопці ганяються колом: на дорозі за останнім ларьком
+const LAKE_WAY := [Vector3(100.0, 0, 3.06), Vector3(110.0, 0, 3.06)]     # головною дорогою на південь, через міст
+const LAKE_SHORE := Vector3(164.0, 0, -42.9)              # східний берег ставка (світ: x ≈ -46, z ≈ 33)
+
+
+func _make_kostyk() -> void:
+	var hs: Node = root.get_node_or_null("bz_houses")
+	var house := (hs.get_node_or_null(KOSTYK_HUT) as Node3D) if hs else null
+	if house == null or not Models.exists(KOSTYK_ID):
+		return
+	var sd := _resident(KOSTYK_ID, house, KOSTYK_H, -1.8, 1, KOSTYK_LINES, "vl_kostyk", 0.35)
+	if sd.is_empty():
+		return
+	(sd["route"] as Dictionary).erase("sit_at")            # за столом не сидить — після гулянь одразу в ліжко
+	sd["name"] = "Костик"
+	sd["voc"] = "Костику"
+	sd["talk_pairs"] = KOSTYK_TALK
+	sd["vl"] = true
+	sd["kid"] = true
+	sd["chat_lines"] = KOSTYK_CHAT
+	sd["buy_hi"] = "Добрий день! А можна подивитись?"
+	sd["buy_bye"] = "Дякую! Побіг я далі!"
+	sd["church"] = true
+	sd["seat"] = _seat_next()
+
+
+func _kid_buddy(s: Dictionary) -> Dictionary:
+	## Другий хлопець, якщо він зараз вільний (стоїть біля своєї хвіртки).
+	for o in sellers:
+		if o != s and o.get("kid", false) and String(o.get("st", "")) == "stall" and o.get("guest") == null \
+				and float(o.get("talk_t", 0.0)) <= 0.0:
+			return o
+	return {}
+
+
+func _kid_village_run(s: Dictionary) -> void:
+	## Біжить своєю вулицею далеко в один бік і назад.
+	var R: Dictionary = s["route"]
+	var fr: Vector3 = R["front"]
+	var st0: Vector3 = s["stall_p"]
+	var along := Vector3(-fr.z, 0, fr.x) * (1.0 if randf() < 0.5 else -1.0)
+	var dist := randf_range(14.0, 30.0)
+	var out: Array = [st0]
+	var n := maxi(2, int(dist / 4.0))
+	for i in range(1, n + 1):
+		out.append(st0 + along * (dist * float(i) / float(n)))
+	var back: Array = out.duplicate()
+	back.pop_back()
+	back.reverse()
+	s["partner"] = null
+	_vl_go(s, out + back, "retstreet")
+
+
+func _kid_trip_to(s: Dictionary, last: Array, goal: String) -> void:
+	var st0: Vector3 = s["stall_p"]
+	var trip: Array = [st0, Vector3(VL_GAP_X, 0, st0.z), Vector3(VL_GAP_X, 0, VL_AISLE_Z)]
+	trip.append_array(last)
+	s["partner"] = null
+	_vl_go(s, trip, goal)
+
+
+func _kid_play(s: Dictionary, b: Dictionary) -> void:
+	## Біжать обидва на дорогу за ларьками й ганяються колом.
+	_vl_say(s, "%s, побігли гратися!" % String(b.get("voc", b.get("name", "Друже"))))
+	s["mate"] = b
+	b["mate"] = s
+	s["pang"] = 0.0
+	b["pang"] = PI
+	_kid_trip_to(s, [PLAY_C + Vector3(2.0, 0, 0)], "play")
+	_kid_trip_to(b, [PLAY_C - Vector3(2.0, 0, 0)], "play")
+	b["act_t"] = randf_range(10.0, 20.0)
+
+
+func _kid_play_start(s: Dictionary, b: Dictionary) -> void:
+	var t := randf_range(20.0, 35.0)
+	for k in [s, b]:
+		var d: Dictionary = k
+		if String(d["st"]) != "play":
+			d["st"] = "play"
+			d["pc"] = PLAY_C
+			d["aw_t"] = t
+			d["chat_t"] = randf_range(0.5, 3.0)
+			_play(d, String(d.get("run", d.get("walk", ""))), 0.2)
+
+
+func _kid_lake(s: Dictionary, b: Dictionary) -> void:
+	## До ставка: головною дорогою, через міст і полем до берега; постоять, подивляться на воду — і назад.
+	var t := randf_range(25.0, 45.0)
+	var kids: Array = [s] if b.is_empty() else [s, b]
+	var i := 0
+	for k in kids:
+		var d: Dictionary = k
+		d["lake_y"] = true
+		d["lake_t"] = t
+		var way: Array = LAKE_WAY.duplicate()
+		way.append(LAKE_SHORE + Vector3(0, 0, 1.2 * (float(i) - 0.5 * float(kids.size() - 1))))
+		_kid_trip_to(d, way, "lake")
+		d["act_t"] = randf_range(10.0, 20.0)
+		i += 1
+	if not b.is_empty():
+		_vl_say(s, "%s, біжімо до ставка!" % String(b.get("voc", b.get("name", "Друже"))))
+	else:
+		_vl_say(s, "Побіг я до ставка!")
