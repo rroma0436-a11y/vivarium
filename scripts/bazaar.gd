@@ -1837,6 +1837,7 @@ func _path_piece(lib: Node, holder: Node3D, inv: Transform3D, pos: Vector3, bs: 
 	var a := pos + bs * p0
 	var b := pos + bs * p1
 	var d2 := Vector2(b.x - a.x, b.z - a.z).normalized()
+	TilePaths.add_line(Vector2(a.x, a.z), Vector2(b.x, b.z), 2.0 * PW)      # плитка на стежці до калітки й дверей
 	var sd := Vector3(-d2.y, 0, d2.x) * PW
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)

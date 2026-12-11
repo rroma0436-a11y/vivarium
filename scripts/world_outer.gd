@@ -74,6 +74,7 @@ func build(w) -> void:
 	_make_meadow(rng)
 	_make_airfield()
 	_make_dig_sites()
+	_make_nature()
 	_make_sky_birds()
 	apply_view_ranges(self)
 	places = [
@@ -247,6 +248,8 @@ func _make_yard_roads() -> void:
 		for v in [a + side, b2 + side, a - side, a - side, b2 + side, b2 - side]:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(v.x, 0.02, v.y))
+	for sg in _yard_road_segs():
+		TilePaths.add_line(sg[0], sg[1], YARD_ROAD_W, 1.8)         # плитка на під'їздах до хат (відступ — головна дорога)
 	var sand := Util.road_mat()
 	var road := MeshInstance3D.new()
 	road.name = "yard_roads"
@@ -474,6 +477,7 @@ func _make_farm_paths() -> void:
 	var ri := 0
 	for r in routes:
 		var pts := _farm_path_pts(r)
+		TilePaths.add_poly(pts, W * 2.0)                  # плитка на доріжках до корівників і стаєнь
 		var y := 0.035 + ri * 0.002
 		ri += 1
 		var sides := []
@@ -1692,6 +1696,73 @@ func _make_meadow(rng: RandomNumberGenerator) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = 110.0
 		add_child(mi)
+
+
+var _nat_grid := {}                              # перешкоди по клітинках 6 м — щоб нові кущі й дерева не лізли в хати й стовбури
+
+
+func _make_nature() -> void:
+	## Луки й поля з пакета Quaternius: трава, різнокольорові квіти, кущі й де-не-де дерева (Meadow);
+	## плитка на дорозі до ферми (TilePaths; плитка на під'їздах до хат і доріжках ферми додається в їхніх _make_*).
+	if not NorthForest.available():
+		return
+	_nat_grid.clear()
+	for o in _obst:
+		var k := Vector2i(floori(float(o[0]) / 6.0), floori(float(o[1]) / 6.0))
+		if not _nat_grid.has(k):
+			_nat_grid[k] = []
+		(_nat_grid[k] as Array).append(o)
+	_obst.append_array(Meadow.build(self, _meadow_ok))
+	TilePaths.add_line(Vector2(0.0, AIR_ROAD[0].y), Vector2(FARM_GATE_S_X, AIR_ROAD[0].y), 2.2, 2.0)     # дорога від села до ферми
+	TilePaths.add_line(FARM_DRIVE[0], FARM_DRIVE[1], 2.4)                                                  # заїзд до південних воріт ферми
+	TilePaths.flush(self)
+
+
+func _meadow_ok(p: Vector3, strict: bool) -> bool:
+	## Чи можна тут ставити траву й квіти (strict = false) або кущі й дерева (strict = true).
+	var q := Vector2(p.x, p.z)
+	if p.length() > LIMIT - 20.0:
+		return false
+	if p.x > -22.0 and p.x < 10.0 and p.z > -16.0 and p.z < 6.0:
+		return false                                  # подвір'я
+	if _on_road(p) or (absf(p.x) < 3.0 and p.z > 5.0) or absf(p.z - RIVER_Z) < RIVER_W / 2.0 + 0.5:
+		return false
+	if BAZAAR_AREA.grow(1.0).has_point(q) or pond_sd(p) < (5.0 if strict else 1.0):
+		return false
+	var al := air_local(p)
+	if al.x < 12.0 and al.x > -90.0 and absf(al.y) < 12.0:
+		return false                                  # аеродром біля річки
+	if q.distance_to(Vector2(HELI_PAD.x, HELI_PAD.z)) < 14.0:
+		return false
+	if _near_plow(q, 1.0) or _in_village_garden(p) or Util.on_pier(p, 0.5):
+		return false
+	if WHEAT.grow(1.5).has_point(q) or WHEAT_N.grow(1.5).has_point(q) or WHEAT_PLOW.grow(1.5).has_point(q):
+		return false                                  # пшениця — не луг
+	if FARM_AREA.grow(1.0).has_point(q) or FARM_FENCE.grow(2.0).has_point(q):
+		return false
+	if DigField.SOIL_RECT.grow(2.0).has_point(q) or DigField.GRAVEL_RECT.grow(2.0).has_point(q):
+		return false
+	if _near_mill(p) or _near_forest_road(q, 2.0) or _near_east_road(q, 2.0) or _near_air_road(q, AIR_ROAD_W / 2.0 + 0.8):
+		return false
+	if Rect2(28.0, 44.0, 16.0, 14.0).has_point(q) or Vector2(p.x + 11.5, p.z - 13.0).length() < 8.0:
+		return false                                  # комбайн біля поля, хата Тарасика
+	if Vector2(p.x - VILLAGE.x, p.z - VILLAGE.z).length() < (34.0 if strict else 12.0):
+		return false                                  # площа села (кущі й дерева — далі від хат)
+	if bazaar and bazaar.building_at(p) != null:
+		return false
+	if strict:
+		if not _ok_tree(p) or _in_village_garden(p, 3.0) or _near_plow(q, 4.0) or ORCHARD.grow(1.0).has_point(q):
+			return false
+		var ck := Vector2i(floori(p.x / 6.0), floori(p.z / 6.0))
+		for dx in [-1, 0, 1]:
+			for dz in [-1, 0, 1]:
+				var lst = _nat_grid.get(Vector2i(ck.x + dx, ck.y + dz))
+				if lst == null:
+					continue
+				for o in lst:
+					if q.distance_to(Vector2(float(o[0]), float(o[1]))) < float(o[2]) + 2.0:
+						return false
+	return true
 
 
 # ------------------------------------------------------------------ піщана дорога до поля під оранку
