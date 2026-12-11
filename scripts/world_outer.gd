@@ -2163,6 +2163,7 @@ func _make_forest(rng: RandomNumberGenerator) -> void:
 	_thicken_far_forest(kinds, heights, chunk, buckets)
 	_thicken_east_forest(kinds, heights, chunk, buckets)
 	_thicken_north_forest(kinds, chunk, buckets)
+	var north_pts := _take_north_trees(buckets)
 	# зразок кожного виду: меш і як він стоїть у моделі
 	var proto := {}
 	for k in kinds:
@@ -2204,6 +2205,29 @@ func _make_forest(rng: RandomNumberGenerator) -> void:
 		mmi.visibility_range_end_margin = 20.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		add_child(mmi)
+	if not north_pts.is_empty():
+		_obst.append_array(NorthForest.build(self, north_pts))
+
+
+func _take_north_trees(buckets: Dictionary) -> Array:
+	## Дерева північного (дальнього) лісу переходять у новий пакет природи (NorthForest): беремо їхні місця зі старих шматків,
+	## а старі шматки там порожніми. Дерева на стежці до хати лісника прибираємо (з карти й перешкод теж).
+	if not NorthForest.available():
+		return []                                  # пакета немає — лишаються старі дерева
+	var pts: Array = []
+	for key in buckets.keys():
+		var keep: Array = []
+		for it in buckets[key]:
+			var p0: Vector3 = it[0]
+			if _dark_keys.has(key) or p0.z < NorthForest.Z_MAX:
+				if not NorthForest.near_path(Vector2(p0.x, p0.z), NorthForest.PATH_CLEAR):
+					pts.append(p0)
+			else:
+				keep.append(it)
+		buckets[key] = keep
+	trees = trees.filter(func(t): return not NorthForest.near_path(Vector2(t[0], t[1]), NorthForest.PATH_CLEAR))
+	_obst = _obst.filter(func(o): return o[3] != 6.0 or not NorthForest.near_path(Vector2(o[0], o[1]), NorthForest.PATH_CLEAR))
+	return pts
 
 
 # ------------------------------------------------------------------ аеродром: ангар і злітна смуга
