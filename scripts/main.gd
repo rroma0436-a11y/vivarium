@@ -1383,6 +1383,8 @@ var cows: Array = []                                  # корови + бичо�
 var home_cow                                          # корова біля хати Тарасика (її доїть бабуся)
 const HOME_COW_AT := Vector3(-27.0, 0, 14.0)
 const HOME_COW_PASTURE := Rect2(-32.0, 11.0, 9.0, 7.0)
+const HOME_COW_BARN := Vector3(-36.5, 0, 16.0)        # хлів Зорьки (двері — на схід, до пасовиська)
+const GARDEN_HORSE_BARN := Vector3(30.5, 0, -4.0)     # стайня дідового коня (двері — на південь, до польової дороги)
 var horse
 var horse_cart
 var extra_horses: Array = []                          # коні для масовки (horse2.glb)
@@ -1409,8 +1411,11 @@ func _spawn_garden_cart(field: Rect2) -> void:
 	var pc := Vector3(GARDEN_PADDOCK.get_center().x, 0, GARDEN_PADDOCK.get_center().y)
 	garden_horse.setup(pc, pc, "horse", 1.75, GARDEN_PADDOCK)
 	garden_horse.voices = ["І-го-го!", "Пфррр! Поїдемо орати?"]
-	garden_horse.stay_out = true
 	garden_horse.stand_still = true
+	# своя стайня-хлівець за польовою дорогою, на північ від неї (нікому не на шляху): на ніч кінь іде туди
+	_make_small_barn(GARDEN_HORSE_BARN, 0.0, "Стайня коня", garden_horse)
+	garden_horse.yard_way = [Vector3(30.0, 0, 2.5), Vector3(25.9, 0, 10.5)]
+	garden_horse.night_from = 20.3
 	if garden_horse.area:
 		garden_horse.area.set_meta("kind", "garden_cart")
 	if garden_cart.area:
@@ -1419,6 +1424,21 @@ func _spawn_garden_cart(field: Rect2) -> void:
 		garden_plow = preload("res://scripts/plow.gd").new()
 		world.yard_root.add_child(garden_plow)
 		garden_plow.setup(GARDEN_PLOW_AT, PI, field, tractor)
+
+
+func _make_small_barn(at: Vector3, yaw: float, title: String, who) -> Node3D:
+	## Хлівець на одну тварину (small_barn.gd): тварина ввечері заходить, двері зачиняються, зранку виходить.
+	var b: Node3D = preload("res://scripts/small_barn.gd").new()
+	world.yard_root.add_child(b)
+	b.build(at, yaw, title)
+	b.animal = who
+	world.outer.apply_view_ranges(b, 6.0, 60.0)
+	if who:
+		who.stay_out = false
+		who.small_shed = true
+		who.door = b.door_out()
+		who.door_in = b.door_in()
+	return b
 
 
 func _cow_way(d: Vector3) -> Array:
@@ -1454,9 +1474,12 @@ func _spawn_cattle() -> void:
 		home_cow = preload("res://scripts/bull.gd").new()
 		world.yard_root.add_child(home_cow)
 		home_cow.setup(HOME_COW_AT, HOME_COW_AT, "cow", 1.42, HOME_COW_PASTURE)
-		home_cow.stay_out = true
 		home_cow.voices = ["Му-у-у! Я — Зорька.", "Мууу!", "Му-у! Молочко буде!"]
 		home_cow.set_meta("name", "Зорька")
+		# свій хлівець на захід від пасовиська (подалі від дороги до ферми): увечері Зорька йде туди, зранку виходить
+		_make_small_barn(HOME_COW_BARN, PI / 2.0, "Хлів Зорьки", home_cow)
+		home_cow.night_from = 19.9
+		home_cow.milk_out = Vector3(2.5, 0, 0)
 	if Models.exists("horse"):
 		horse = preload("res://scripts/bull.gd").new()
 		world.yard_root.add_child(horse)

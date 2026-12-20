@@ -233,7 +233,9 @@ func _process(delta: float) -> void:
 			return
 		mode = "inside"
 		speed_k = 1.0
-		if kind.begins_with("horse") and door_in.length() > 0.1:
+		if small_shed:
+			visible = false                # маленький хлів на одну тварину: двері зачиняються за нею
+		elif kind.begins_with("horse") and door_in.length() > 0.1:
 			_enter_stall()                 # кінь стоїть у стайні — видно, коли двері відчинені
 		else:
 			visible = false
@@ -448,6 +450,8 @@ func _go_out(final: Vector3) -> void:
 
 
 var door_in := Vector3.ZERO             # куди «заходить» за двері (напрям усередину)
+var small_shed := false                 # свій маленький хлів (small_barn.gd): усередині не видно
+var milk_out := Vector3(2.2, 0, -3.6)   # куди виходить із сараю, коли бабуся йде доїти (від дверей)
 var back_door := Vector3.ZERO           # задні ворота корівника (до пасовиська); ZERO — лише передні двері
 
 
@@ -734,7 +738,7 @@ func milk_begin() -> void:
 	if mode == "inside" or mode == "to_shed":
 		visible = true
 		position = door if mode == "inside" else position
-		_target = door + Vector3(2.2, 0, -3.6)
+		_target = door + milk_out
 		_milk_walk = true
 	else:
 		_target = position

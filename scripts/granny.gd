@@ -2085,8 +2085,10 @@ func _house_chores(id: int) -> void:
 func _pick_cow(allow_inside: bool):
 	## Корова, яку доїти: та, що пасеться ближче до дороги; якщо всі в корівнику — покличемо одну.
 	var hc = main.home_cow
-	if hc != null and hc.mode == "free" and hc.visible:
+	if hc != null and hc.mode in ["free", "to_pasture"] and hc.visible:
 		return hc                         # своя корова біля хати Тарасика
+	if hc != null and allow_inside and hc.mode in ["inside", "to_shed"]:
+		return hc                         # ночує у своєму хліві — вийде до дверей
 	var best = null
 	var bd := INF
 	var start: Vector3 = PASTURE_WAY[PASTURE_WAY.size() - 1]

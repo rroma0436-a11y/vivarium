@@ -1846,6 +1846,8 @@ func _ok_tree(p: Vector3) -> bool:
 		return false                           # старе місце аеродрому — щоб решта лісу не перемішалась
 	if Vector2(p.x + 11.5, p.z - 13.0).length() < 8.0:
 		return false                           # хата Тарасика
+	if Rect2(-41.0, 11.5, 9.0, 9.0).has_point(Vector2(p.x, p.z)) or Rect2(26.5, -8.5, 8.0, 10.0).has_point(Vector2(p.x, p.z)):
+		return false                           # хлівці корови Зорьки й дідового коня (main.gd)
 	if absf(p.x + 23.0) < 4.0 and p.z > 18.0 and p.z < 30.0:
 		return false
 	if Rect2(28.0, 44.0, 16.0, 14.0).has_point(Vector2(p.x, p.z)):
