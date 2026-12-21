@@ -115,6 +115,26 @@ jobs:
           done
           gh release view latest >/dev/null
 
+      - name: Опублікувати збірку гілки story (окремий реліз, «latest» не чіпає)
+        if: github.ref == 'refs/heads/story'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/dyvo-svit-$MODE.apk build/dyvo-svit-story.apk
+          NOTES="Збірка гілки story з коміту ${GITHUB_SHA::7} ($MODE): сюжет «Серце Диво-Світу»."
+          for i in 1 2 3 4 5; do
+            if gh release view story >/dev/null 2>&1; then
+              gh release upload story build/dyvo-svit-story.apk --clobber \
+                && gh release edit story --notes "$NOTES" --target "$GITHUB_SHA" --latest=false && break
+            else
+              gh release create story build/dyvo-svit-story.apk \
+                --title "Диво-Світ — сюжет (гілка story)" --notes "$NOTES" \
+                --target "$GITHUB_SHA" --prerelease --latest=false && break
+            fi
+            echo "спроба $i невдала, повтор"; sleep 8
+          done
+          gh release view story >/dev/null
+
       - uses: actions/upload-artifact@v4
         with:
           name: dyvo-svit-apk
