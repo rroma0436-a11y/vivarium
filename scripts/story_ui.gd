@@ -282,8 +282,10 @@ func _fill_journal() -> void:
 # ------------------------------------------------------------------ банер рівня
 func _build_banner() -> void:
 	_banner = PanelContainer.new()
-	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_banner.offset_top = 170
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)     # рядком угорі екрана, на всю ширину
+	_banner.offset_top = 150
+	_banner.offset_left = 210
+	_banner.offset_right = -210
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.add_theme_stylebox_override("panel", _panel(Color(0.3, 0.18, 0.45, 0.92)))
 	var v := VBoxContainer.new()
@@ -298,14 +300,18 @@ func _build_banner() -> void:
 	add_child(_banner)
 
 
+var _btw: Tween
+
+
 func banner(title: String, sub: String) -> void:
 	_btitle.text = title
 	_bsub.text = sub
 	_banner.visible = true
 	_banner.modulate.a = 0.0
-	_banner.reset_size()
-	_banner.position.x = (size.x - _banner.size.x) / 2.0
+	if _btw and _btw.is_valid():
+		_btw.kill()
 	var tw := create_tween()
+	_btw = tw
 	tw.tween_property(_banner, "modulate:a", 1.0, 0.4)
 	tw.tween_interval(2.6)
 	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)

@@ -285,6 +285,8 @@ func _process(delta: float) -> void:
 	if not started():
 		return
 	_anim(delta)
+	if not _frozen.is_empty() and not main.hud.dialog_open():
+		_unfreeze()
 	for cid in _cranes:
 		_crane_anim(_cranes[cid], delta)
 	_acc += delta
@@ -1098,6 +1100,49 @@ func _say(lines: Array, then := Callable()) -> void:
 			var f := "res://assets/ui/%s.png" % FACES[who]
 			tex = load(f) if ResourceLoader.exists(f) else null
 		main.hud.show_dialog(who, fx(String(lines[i][1])), tex, then if i == lines.size() - 1 else Callable(), tex != null)
+	_freeze_near()
+
+
+var _frozen: Array = []
+
+
+func _freeze_near() -> void:
+	## На час розмови персонажі поруч (до 6 м) зупиняються, обертаються до героя й розмовляють; герой — лицем до найближчого.
+	if main == null or main.girl == null or not main.get("_ctl_girl"):
+		return
+	var me: Vector3 = main._player_pos()
+	var near: Node3D = null
+	var nd := INF
+	for n in main.find_children("*", "Node3D", true, false):
+		if not (n is Walker) or n == main.girl or n in _frozen or not (n as Node3D).is_visible_in_tree() or not n.is_processing():
+			continue
+		var st = n.get("seated")
+		if st is String and st != "":
+			continue
+		var w := n as Node3D
+		var d := _flat(me, w.global_position)
+		if d > 6.0:
+			continue
+		w.set_process(false)
+		w.set_physics_process(false)
+		var dv := me - w.global_position
+		w.rotation.y = atan2(dv.x, dv.z)
+		var an: Dictionary = n.get("anims")
+		n.play("talk" if String(an.get("talk", "")) != "" else "idle")
+		_frozen.append(w)
+		if d < nd:
+			nd = d
+			near = w
+	if near and String(main.get("_mount_state")) == "":
+		main._girl_face(near.global_position)
+
+
+func _unfreeze() -> void:
+	for w in _frozen:
+		if is_instance_valid(w):
+			(w as Node).set_process(true)
+			(w as Node).set_physics_process(true)
+	_frozen.clear()
 
 
 func _audio(id: String, db := 0.0, pitch := 1.0) -> void:
