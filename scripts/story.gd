@@ -39,7 +39,9 @@ var zone: Node3D = null          # підземне царство (печери
 const ZONE_C := Vector3(240.0, 0, 20.0)
 const ZONE_R := 46.0
 var _need_t := 0.0
-var _props := {}                 # індекс у Data.PROPS → вузол
+var _props := {}
+var _cranes := {}                # id місії → автокран: вузли, вантажі, стан
+var _crane_on := ""              # місія, на крані якої зараз працює Ніка                 # індекс у Data.PROPS → вузол
 var _thunder_t := 8.0
 
 
@@ -292,6 +294,8 @@ func _process(delta: float) -> void:
 		return
 	var me: Vector3 = main._player_pos()
 	_check_exit(me)
+	if ui:
+		ui.crane_offer(false, "")
 	for m in active_missions():
 		var id: String = m["id"]
 		match String(m["kind"]):
@@ -364,6 +368,8 @@ func _process(delta: float) -> void:
 					_near.erase(id)
 			"chase":
 				_run_chase(m, me, dt)
+			"crane":
+				_run_crane(m, me, dt)
 	_update_beacon()
 
 
@@ -460,6 +466,17 @@ func target(key: String) -> Vector3:
 		"heli":
 			var h = main.get("heli")
 			return (h as Node3D).global_position if h else Vector3.INF
+		"church_front":                            # перед церквою, 11 м від дверей (тут стає автокран)
+			var cp := target("church")
+			if cp == Vector3.INF or bz == null:
+				return Vector3.INF
+			for b in bz.buildings:
+				if b["kind"] == "church":
+					var c: Vector3 = bz.building_center(b)
+					var out := cp - c
+					out.y = 0.0
+					return cp + out.normalized() * 9.0
+			return Vector3.INF
 		"forge":
 			return Vector3(-139.5, 0, 74.8)          # перед ковалем біля ковадла
 		"dig":
@@ -542,6 +559,8 @@ func _sync_world() -> void:
 				ring.visible = false
 				rn.append(ring)
 			_rings[id] = {"nodes": rn, "i": 0, "left": float(m.get("time", 90.0)), "on": false}
+		elif m["kind"] == "crane" and not _cranes.has(id):
+			_setup_crane(m)
 		elif m["kind"] == "chase" and not runners.has(id):
 			var base := target(m["target"])
 			if base == Vector3.INF:
@@ -599,6 +618,17 @@ func _clear_extra(id: String) -> void:
 			if is_instance_valid(n):
 				n.queue_free()
 		_rings.erase(id)
+	if _cranes.has(id):
+		var cr: Dictionary = _cranes[id]
+		for k in ["node", "zone", "rope"]:
+			if cr.get(k) and is_instance_valid(cr[k]):
+				(cr[k] as Node).queue_free()
+		for c in cr["cargo"]:
+			if is_instance_valid(c) and not bool((c as Node3D).get_meta("placed", false)):
+				(c as Node).queue_free()
+		if _crane_on == id:
+			_crane_exit()
+		_cranes.erase(id)
 	if _rides.has(id):
 		var rn: Node3D = _rides[id]["node"]
 		if is_instance_valid(rn):
@@ -756,6 +786,10 @@ func _mission_point(m: Dictionary) -> Vector3:
 				return (rr["nodes"][rr["i"]] as Node3D).global_position
 		"stealth":
 			return _off(m, target(m["target"]), m.get("goal", Vector3.ZERO))
+		"crane":
+			if _cranes.has(m["id"]) and _crane_on != m["id"]:
+				return (_cranes[m["id"]]["node"] as Node3D).global_position
+			return Vector3.INF
 		_:
 			if String(m.get("target", "")) != "":
 				return target(m["target"])
@@ -1669,3 +1703,231 @@ func _check_exit(me: Vector3) -> void:
 		teleport(target("church"))
 	elif d > 4.0 and _flat(me, ZONE_C) < ZONE_R:
 		_near["_exit_armed"] = true
+
+
+# ------------------------------------------------------------------ автокран (модель із Meshy, розрізана на шарніри)
+## Поворотна частина, стріла (піднімається), висувна секція, гак на тросі. Керування — панель «Автокран» у story_ui.
+const CRANE_LEN := 10.5           # м: довжина автокрана
+const CRANE_SLIDE := 0.33         # висув стріли, в одиницях моделі (×CRANE_LEN м)
+
+
+func _setup_crane(m: Dictionary) -> void:
+	var base := target(m["target"])
+	if base != Vector3.INF:
+		base += m.get("at", Vector3.ZERO) as Vector3
+	if base == Vector3.INF or root3d == null or not Models.exists("story_crane"):
+		return
+	var h := Models.spawn(root3d, "story_crane", CRANE_LEN, "realx")
+	if h == null:
+		return
+	h.global_position = _ground(base)
+	h.rotation.y = deg_to_rad(float(m.get("yaw", 0.0)))
+	var cr := {"node": h, "turn": h.find_child("Кран_Поворот", true, false), "boom": h.find_child("Кран_Стріла", true, false),
+		"slide": h.find_child("Кран_Висув", true, false), "hook": h.find_child("Кран_Гак", true, false),
+		"tip": h.find_child("Кран_Кінчик", true, false), "a_turn": 0.0, "a_boom": 0.0, "ext": 0.0, "rope": null,
+		"len": 2.0, "held": null, "cargo": [], "got": 0}
+	var lb := Label3D.new()
+	lb.text = "Автокран"
+	lb.font_size = 56
+	lb.outline_size = 10
+	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lb.position = Vector3(0, 0.45, 0)
+	h.add_child(lb)
+	var rope := MeshInstance3D.new()                 # трос: тонкий циліндр від кінчика стріли до гака
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.025
+	cm.bottom_radius = 0.025
+	cm.height = 1.0
+	rope.mesh = cm
+	rope.material_override = Util.mat(Color(0.15, 0.15, 0.15), 0.6, 0.5)
+	root3d.add_child(rope)
+	cr["rope"] = rope
+	var turn: Node3D = cr["turn"]
+	var tp := turn.global_position
+	var basis := Basis(Vector3.UP, h.rotation.y)
+	for o in m["cargo"]:                             # вантажі — біля крана
+		var c := _make_cargo(String(m.get("load", "log")))
+		root3d.add_child(c)
+		c.global_position = _ground(tp + basis * (o as Vector3))
+		cr["cargo"].append(c)
+	var dz: Vector3 = target(m["drop_target"]) if m.has("drop_target") else tp + basis * (m["drop"] as Vector3)
+	var ring := _make_ring(0.0)
+	ring.scale = Vector3(1.2, 1.2, 1.2)
+	root3d.add_child(ring)
+	ring.global_position = _ground(dz) + Vector3(0, float(m.get("drop_h", 0.0)) - 1.6, 0)
+	ring.rotation.x = PI / 2.0 if float(m.get("drop_h", 0.0)) < 1.0 else 0.0
+	cr["zone"] = ring
+	cr["drop"] = _ground(dz)
+	_cranes[m["id"]] = cr
+	_crane_pose(cr)
+
+
+func _make_cargo(kind: String) -> Node3D:
+	var n := Node3D.new()
+	match kind:
+		"bell":
+			var mb := _model("story_bell", 1.3)
+			if mb:
+				n.add_child(mb)
+			else:
+				n.add_child(_make_prop("bell"))
+		"bags":
+			var m := Util.mat(Color(0.75, 0.65, 0.45), 0.9)
+			for i in 6:
+				n.add_child(Util.sphere(0.35, m, Vector3((i % 3 - 1) * 0.55, 0.25 + (i / 3) * 0.4, 0), Vector3(1.4, 0.6, 1.0)))
+		"wood":
+			var m := Util.mat(Color(0.5, 0.32, 0.18), 0.9)
+			for i in 9:
+				n.add_child(Util.cyl(0.15, 0.15, 2.0, m, Vector3((i % 3 - 1) * 0.32, 0.15 + (i / 3) * 0.3, 0), Vector3(PI / 2, 0, 0)))
+		_:
+			var m := Util.mat(Color(0.45, 0.3, 0.18), 0.9)
+			n.add_child(Util.cyl(0.35, 0.4, 5.0, m, Vector3(0, 0.38, 0), Vector3(0, 0, PI / 2)))   # колода
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.85, 0.4)
+	l.light_energy = 0.8
+	l.omni_range = 3.0
+	l.position = Vector3(0, 1.2, 0)
+	n.add_child(l)
+	return n
+
+
+func _crane_pose(cr: Dictionary) -> void:
+	(cr["turn"] as Node3D).rotation.y = cr["a_turn"]
+	(cr["boom"] as Node3D).rotation.z = -cr["a_boom"]
+	(cr["slide"] as Node3D).position = Vector3(-float(cr["ext"]), 0, 0)
+	var tip: Vector3 = (cr["tip"] as Node3D).global_position
+	var g := Util.bridge_y(tip)
+	cr["len"] = clampf(float(cr["len"]), 0.6, maxf(0.7, tip.y - g - 0.3))
+	var hp := tip - Vector3(0, float(cr["len"]), 0)
+	(cr["hook"] as Node3D).global_position = hp
+	var rope: MeshInstance3D = cr["rope"]
+	rope.global_position = (tip + hp) / 2.0
+	rope.scale = Vector3(1, float(cr["len"]), 1)
+	if cr["held"]:
+		(cr["held"] as Node3D).global_position = hp - Vector3(0, 0.9, 0)
+
+
+func _run_crane(m: Dictionary, me: Vector3, dt: float) -> void:
+	var id: String = m["id"]
+	if not _cranes.has(id):
+		return
+	var cr: Dictionary = _cranes[id]
+	var near := _flat(me, (cr["node"] as Node3D).global_position) < 7.0
+	if ui:
+		ui.crane_offer(near and _crane_on == "", id)
+
+
+func crane_enter(id: String) -> void:
+	if not _cranes.has(id) or ui == null:
+		return
+	_crane_on = id
+	ui.crane_panel(true)
+	if main and main.rig:
+		main.rig.dist_max = maxf(main.rig.dist_max, 34.0)
+		main.rig._want_dist = 22.0
+	_audio("door_close", -6.0)
+
+
+func _crane_exit() -> void:
+	_crane_on = ""
+	if ui:
+		ui.crane_panel(false)
+
+
+func crane_leave() -> void:
+	_crane_exit()
+
+
+func crane_tick(inp: Dictionary, dt: float) -> void:
+	## Кожен кадр, поки відкрита панель крана: inp — які кнопки затиснуто.
+	if _crane_on == "" or not _cranes.has(_crane_on):
+		return
+	var cr: Dictionary = _cranes[_crane_on]
+	if inp.get("left", false):
+		cr["a_turn"] = float(cr["a_turn"]) + dt * 0.6
+	if inp.get("right", false):
+		cr["a_turn"] = float(cr["a_turn"]) - dt * 0.6
+	if inp.get("up", false):
+		cr["a_boom"] = minf(1.3, float(cr["a_boom"]) + dt * 0.35)
+	if inp.get("down", false):
+		cr["a_boom"] = maxf(0.0, float(cr["a_boom"]) - dt * 0.35)
+	if inp.get("out", false):
+		cr["ext"] = minf(CRANE_SLIDE, float(cr["ext"]) + dt * 0.06)
+	if inp.get("in", false):
+		cr["ext"] = maxf(0.0, float(cr["ext"]) - dt * 0.06)
+	if inp.get("lower", false):
+		cr["len"] = float(cr["len"]) + dt * 2.5
+	if inp.get("raise", false):
+		cr["len"] = float(cr["len"]) - dt * 2.5
+	_crane_pose(cr)
+
+
+func crane_hook_info() -> String:
+	if _crane_on == "" or not _cranes.has(_crane_on):
+		return ""
+	var cr: Dictionary = _cranes[_crane_on]
+	var hp: Vector3 = (cr["hook"] as Node3D).global_position
+	var m := _mission_by_id(_crane_on)
+	var need := int(m.get("count", 1))
+	if cr["held"]:
+		var d := _flat(hp, cr["drop"])
+		return "Вантаж на гаку · до кільця %d м · висота %d м · %d/%d" % [int(d), int(hp.y - Util.bridge_y(hp)), int(cr["got"]), need]
+	var best := INF
+	for c in cr["cargo"]:
+		if not bool((c as Node3D).get_meta("placed", false)):
+			best = minf(best, (c as Node3D).global_position.distance_to(hp))
+	return "До вантажу %.1f м · %d/%d" % [best, int(cr["got"]), need]
+
+
+func crane_grab() -> void:
+	## Зачепити найближчий вантаж (гак ближче 2 м) або відпустити той, що на гаку.
+	if _crane_on == "" or not _cranes.has(_crane_on):
+		return
+	var cr: Dictionary = _cranes[_crane_on]
+	var m := _mission_by_id(_crane_on)
+	var hp: Vector3 = (cr["hook"] as Node3D).global_position
+	if cr["held"]:
+		var c: Node3D = cr["held"]
+		var drop_h := float(m.get("drop_h", 0.0))
+		var ok := _flat(hp, cr["drop"]) < float(m.get("drop_r", 3.0))
+		if ok and drop_h > 0.0:
+			ok = hp.y - Util.bridge_y(hp) >= drop_h - 1.5
+		cr["held"] = null
+		_audio("metal_drop", -4.0, 0.7)
+		if ok:
+			c.set_meta("placed", true)
+			if drop_h > 0.0:
+				c.global_position = _ground(cr["drop"]) + Vector3(0, drop_h, 0)     # дзвін повис на дзвіниці
+			else:
+				c.global_position = _ground(hp)
+			cr["got"] = int(cr["got"]) + 1
+			if int(cr["got"]) >= int(m.get("count", 1)):
+				_crane_exit()
+				_busy = true
+				complete(m)
+			elif ui:
+				ui.toast("Є! Ще %d" % (int(m.get("count", 1)) - int(cr["got"])), 2.0)
+		else:
+			c.global_position = _ground(hp)
+			if ui:
+				ui.toast("Не туди! Опусти вантаж у золоте кільце." if drop_h <= 0.0 else "Підніми вище й наведи на кільце!", 3.0)
+		return
+	for c in cr["cargo"]:
+		var cn := c as Node3D
+		if bool(cn.get_meta("placed", false)):
+			continue
+		if cn.global_position.distance_to(hp) < 2.4 or (_flat(cn.global_position, hp) < 1.5 and hp.y - cn.global_position.y < 3.0):
+			cr["held"] = cn
+			_audio("metal_drop", -6.0, 1.3)
+			_crane_pose(cr)
+			return
+	if ui:
+		ui.toast("Гак далеко від вантажу — опусти його ближче.", 2.5)
+
+
+func _mission_by_id(mid: String) -> Dictionary:
+	for lv in Data.LEVELS:
+		for m in lv["missions"]:
+			if m["id"] == mid:
+				return m
+	return {}

@@ -27,12 +27,13 @@ func _ready() -> void:
 	_build_journal()
 	_build_puzzle()
 	_build_banner()
+	_build_crane()
 	story.changed.connect(_refresh)
 	_refresh()
 
 
 func blocking() -> bool:
-	return _journal.visible or _puzzle.visible
+	return _journal.visible or _puzzle.visible or (_crane_pad != null and _crane_pad.visible)
 
 
 func puzzle_open() -> bool:
@@ -121,6 +122,9 @@ func _build_hint() -> void:
 
 
 func _process(delta: float) -> void:
+	if _crane_pad and _crane_pad.visible:
+		story.crane_tick(_crane_in, delta)
+		_crane_info.text = story.crane_hook_info()
 	_acc += delta
 	if _acc < 0.5:
 		return
@@ -864,3 +868,84 @@ func open_choice(q: String, options: Array, done: Callable) -> void:
 	_puzzle.visible = true
 	_journal.visible = false
 	move_to_front()
+
+
+
+# ------------------------------------------------------------------ автокран: кнопка «Сісти» й пульт
+var _crane_btn: Button
+var _crane_pad: Control
+var _crane_info: Label
+var _crane_in := {}
+var _crane_id := ""
+
+
+func _build_crane() -> void:
+	_crane_btn = _button("Керувати автокраном", Color(0.9, 0.6, 0.1), 24)
+	_crane_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_crane_btn.offset_top = -190
+	_crane_btn.offset_bottom = -120
+	_crane_btn.offset_left = -170
+	_crane_btn.offset_right = 170
+	_crane_btn.visible = false
+	_crane_btn.pressed.connect(func():
+		_click()
+		_crane_btn.visible = false
+		story.crane_enter(_crane_id))
+	add_child(_crane_btn)
+	_crane_pad = PanelContainer.new()
+	_crane_pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_crane_pad.offset_top = -250
+	_crane_pad.offset_left = 20
+	_crane_pad.offset_right = -20
+	_crane_pad.offset_bottom = -12
+	_crane_pad.add_theme_stylebox_override("panel", _panel(Color(0.2, 0.15, 0.1, 0.82)))
+	_crane_pad.visible = false
+	add_child(_crane_pad)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_crane_pad.add_child(v)
+	_crane_info = _label("", 20, Color(1, 0.9, 0.6))
+	_crane_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_crane_info)
+	var g := GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	var cc := CenterContainer.new()
+	cc.add_child(g)
+	v.add_child(cc)
+	for e in [["⟲ Ліворуч", "left"], ["Стріла ▲", "up"], ["Висунути", "out"], ["Гак ▼", "lower"], ["", "grab"],
+			["Праворуч ⟳", "right"], ["Стріла ▼", "down"], ["Засунути", "in"], ["Гак ▲", "raise"], ["Вийти", "exit"]]:
+		var key: String = e[1]
+		if key == "grab":
+			var gb := _button("Зачепити / Відпустити", Color(0.85, 0.35, 0.2), 20)
+			gb.custom_minimum_size = Vector2(230, 70)
+			gb.pressed.connect(func(): story.crane_grab())
+			g.add_child(gb)
+			continue
+		if key == "exit":
+			var xb := _button("Вийти з крана", Color(0.55, 0.5, 0.6), 20)
+			xb.custom_minimum_size = Vector2(230, 70)
+			xb.pressed.connect(func():
+				_click()
+				story.crane_leave())
+			g.add_child(xb)
+			continue
+		var b := _button(e[0], Color(0.45, 0.55, 0.8), 20)
+		b.custom_minimum_size = Vector2(160, 70)
+		b.button_down.connect(func(): _crane_in[key] = true)
+		b.button_up.connect(func(): _crane_in[key] = false)
+		g.add_child(b)
+
+
+func crane_offer(show: bool, id: String) -> void:
+	_crane_id = id
+	_crane_btn.visible = show and not _puzzle.visible and not _journal.visible
+
+
+func crane_panel(on: bool) -> void:
+	_crane_pad.visible = on
+	_crane_in.clear()
+	if on:
+		_crane_btn.visible = false
+		move_to_front()
