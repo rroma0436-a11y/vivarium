@@ -26,6 +26,7 @@ func _run() -> void:
 	main.start_girl_control(true)
 	await _wait(20)
 	print("TEST girl ", main._ctl_girl, " pos ", main._player_pos())
+	story.debug_ignore_need = true
 	story.begin()
 	var last := ""
 	var stuck := 0
@@ -35,8 +36,12 @@ func _run() -> void:
 			main.hud._close_dialog()
 			continue
 		if story.ui and story.ui.puzzle_open():
-			print("TEST puzzle solved")
-			story.ui._finish(true)
+			var cm: Dictionary = story.main_mission()
+			if not cm.is_empty() and cm["kind"] == "choice":
+				story.ui._puzzle.visible = false
+				story.complete(cm)
+			else:
+				story.ui._finish(true)
 			continue
 		if story.chapter_done():
 			print("TEST CHAPTER DONE coins=", game.state["coins"], " stars=", story.st().get("stars"))
@@ -49,9 +54,14 @@ func _run() -> void:
 			last = m["id"]
 			stuck = 0
 		stuck += 1
-		if stuck > 400:
+		if stuck > 900:
 			print("TEST STUCK on ", m["id"], " point ", story.mission_point(m), " me ", main._player_pos())
 			break
+		if m["kind"] == "event":
+			game.emit_event(m["ev"])
+			continue
+		if m["kind"] == "ride" and story._rides.has(m["id"]):
+			continue
 		var p: Vector3 = story.mission_point(m)
 		if p == Vector3.INF:
 			continue

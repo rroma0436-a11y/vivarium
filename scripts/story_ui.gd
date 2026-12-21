@@ -135,7 +135,7 @@ func _update_hint() -> void:
 		_hint.text = "★ Сюжет: почати пригоду"
 		return
 	if story.chapter_done():
-		_hint.text = "★ Розділ 1 пройдено! Далі буде…"
+		_hint.text = "★ Диво-Світ урятовано!"
 		return
 	var m: Dictionary = story.main_mission()
 	if m.is_empty():
@@ -203,11 +203,25 @@ func _fill_journal() -> void:
 	for c in _jbox.get_children():
 		c.queue_free()
 	_jbox.add_child(_label(Data.TITLE, 32, Color(0.45, 0.25, 0.6)))
-	_jbox.add_child(_label(Data.CHAPTER, 22, Color(0.5, 0.4, 0.55)))
 	var s: Dictionary = story.st()
 	var cur: int = int(s["level"])
 	var stars: Dictionary = s.get("stars", {})
-	for i in Data.LEVELS.size():
+	var ci: int = story.chapter_index(mini(cur, Data.LEVELS.size() - 1))
+	if story.chapter_done():
+		ci = Data.CHAPTERS.size() - 1
+	_jbox.add_child(_label(Data.CHAPTERS[ci]["title"], 22, Color(0.5, 0.4, 0.55)))
+	var done_ch := ""
+	for k in ci:
+		done_ch += "✓ " + String(Data.CHAPTERS[k]["title"]) + "\n"
+	if done_ch != "":
+		_jbox.add_child(_label(done_ch.strip_edges(), 18, Color(0.3, 0.55, 0.3), false))
+	var nxt := Data.CHAPTERS.size()
+	for k in Data.CHAPTERS.size():
+		if k > ci:
+			nxt = k
+			break
+	var lv_to: int = Data.LEVELS.size() if nxt >= Data.CHAPTERS.size() else int(Data.CHAPTERS[nxt]["from"])
+	for i in range(int(Data.CHAPTERS[ci]["from"]), lv_to):
 		var lv: Dictionary = Data.LEVELS[i]
 		var head := "Рівень %d. %s" % [int(lv["n"]), lv["title"]]
 		if i < cur:
@@ -215,7 +229,7 @@ func _fill_journal() -> void:
 			_jbox.add_child(_label("✓ " + head + "   " + "★".repeat(k) + "☆".repeat(3 - k), 21, Color(0.3, 0.55, 0.3)))
 			continue
 		if i > cur:
-			_jbox.add_child(_label("🔒 " + head, 21, Color(0.55, 0.55, 0.55), false))
+			_jbox.add_child(_label("· " + head + "   (ще закрито)", 20, Color(0.55, 0.55, 0.55), false))
 			continue
 		_jbox.add_child(HSeparator.new())
 		_jbox.add_child(_label("▶ " + head, 26, Color(0.75, 0.4, 0.1)))
@@ -241,7 +255,7 @@ func _fill_journal() -> void:
 			var l := _label("    " + t, 20, Color(0.35, 0.6, 0.35) if done else (Color(0.2, 0.12, 0.3) if is_main else Color(0.4, 0.35, 0.6)), is_main)
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(l)
-			if open and m["kind"] == "puzzle" and String(m.get("target", "")) == "":
+			if open and m["kind"] in ["puzzle", "choice"] and String(m.get("target", "")) == "":
 				var pb := _button("Грати", Color(0.85, 0.5, 0.2), 20)
 				var mid: String = m["id"]
 				pb.pressed.connect(func():
@@ -252,7 +266,7 @@ func _fill_journal() -> void:
 			_jbox.add_child(row)
 		_jbox.add_child(HSeparator.new())
 	if story.chapter_done():
-		_jbox.add_child(_label("Розділ 1 пройдено! Розділ 2 «Північний ліс» — скоро.", 22, Color(0.45, 0.25, 0.6)))
+		_jbox.add_child(_label("Усю пригоду пройдено! Диво-Світ урятовано. Можна гуляти, збирати колекції й допомагати жителям.", 22, Color(0.45, 0.25, 0.6)))
 	_jbox.add_child(_label("★ — основні місії (по черзі), ○ — побічні (зірочки за рівень). Золотий стовп світла й Дзвіночок показують дорогу.", 17, Color(0.45, 0.4, 0.5), false))
 	var close := _button("Закрити", Color(0.55, 0.45, 0.85))
 	close.pressed.connect(func():
@@ -318,6 +332,9 @@ func _build_puzzle() -> void:
 
 func open_puzzle(kind: String, done: Callable) -> void:
 	_pdone = done
+	_rh_bar = null
+	_tug_bar = null
+	_bal_bar = null
 	for c in _pbox.get_children():
 		c.queue_free()
 	_ptitle = _label("", 28, Color(0.45, 0.25, 0.6))
@@ -325,13 +342,33 @@ func open_puzzle(kind: String, done: Callable) -> void:
 	_pbox.add_child(_ptitle)
 	match kind:
 		"note":
-			_puzzle_note()
+			_puzzle_rotate(NOTE, "Поверни клаптики, щоб прочитати записку", "«Дзвін — у майстерню. Опівночі. Г.»", 34)
+		"pipes":
+			_puzzle_rotate(["╔", "═", "╗", "║", "╚", "╝"], "Поверни жолоби, щоб вода пішла на колесо (усі — рівно)", "Вода пішла! Колесо крутиться!", 80)
+		"mirrors":
+			_puzzle_rotate(["◢", "▶", "◣", "▲", "◥", "▼"], "Поверни дзеркала, щоб промінь світла пройшов (усі — рівно)", "Промінь дійшов! Двері відчиняються!", 80)
 		"simon":
+			_sim_rounds = 3
+			_puzzle_simon()
+		"melody":
+			_sim_rounds = 4
 			_puzzle_simon()
 		"gears":
 			_puzzle_gears()
 		"rhythm":
-			_puzzle_rhythm()
+			_puzzle_rhythm("Бий молотом, коли стрілка в зеленому!", "Ключ-ліхтар викуваний!", 5, "Удар!")
+		"bellows":
+			_puzzle_rhythm("Роздувай міхи, коли стрілка в зеленому — жар має бути рівний!", "Метал розплавився — дзвін відлито!", 6, "Дмух!")
+		"jump":
+			_puzzle_rhythm("Стрибай через вогнище, коли полум'я в зеленому!", "Гоп! Перестрибнула!", 3, "Стриб!")
+		"tug":
+			_puzzle_tug()
+		"balance":
+			_puzzle_balance()
+		"order":
+			_puzzle_order()
+		"pairs":
+			_puzzle_pairs()
 	var close := _button("Пізніше", Color(0.6, 0.55, 0.65), 20)
 	close.pressed.connect(func():
 		_click()
@@ -363,8 +400,8 @@ func _solved(text: String) -> void:
 const NOTE := ["Дзвін —", "у май-", "стерню.", "Опів-", "ночі.", "Г."]
 
 
-func _puzzle_note() -> void:
-	_ptitle.text = "Поверни клаптики, щоб прочитати записку"
+func _puzzle_rotate(parts: Array, title: String, ok_text: String, fsize: int) -> void:
+	_ptitle.text = title
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 12)
@@ -376,7 +413,7 @@ func _puzzle_note() -> void:
 	var rots := [1, 2, 3, 1, 3, 2]
 	rots.shuffle()
 	var pieces: Array = []
-	for i in NOTE.size():
+	for i in parts.size():
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(200, 110)
 		b.focus_mode = Control.FOCUS_NONE
@@ -388,7 +425,7 @@ func _puzzle_note() -> void:
 		sb.set_corner_radius_all(6)
 		for s in ["normal", "hover", "pressed"]:
 			b.add_theme_stylebox_override(s, sb)
-		var l := _label(NOTE[i], 34, Color(0.25, 0.15, 0.1))
+		var l := _label(parts[i], fsize, Color(0.25, 0.15, 0.1))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -411,7 +448,7 @@ func _puzzle_note() -> void:
 				if int(q[1]) != 0:
 					all_ok = false
 			if all_ok:
-				_solved("«Дзвін — у майстерню. Опівночі. Г.»"))
+				_solved(ok_text))
 
 
 # --- дзвоники: повтори мелодію (3 раунди: 3, 4, 5 нот)
@@ -420,6 +457,7 @@ var _sim_i := 0
 var _sim_round := 0
 var _sim_btns: Array = []
 var _sim_lock := false
+var _sim_rounds := 3
 const SIM_COLORS := [Color(0.9, 0.35, 0.35), Color(0.35, 0.6, 0.9), Color(0.95, 0.75, 0.2), Color(0.4, 0.75, 0.4)]
 const SIM_PITCH := [0.8, 1.0, 1.2, 1.45]
 
@@ -432,13 +470,13 @@ func _puzzle_simon() -> void:
 	_pbox.add_child(h)
 	_sim_btns.clear()
 	for i in 4:
-		var b := _button("🔔", SIM_COLORS[i], 44)
+		var b := _button("♫", SIM_COLORS[i], 54)
 		b.custom_minimum_size = Vector2(140, 140)
 		b.pressed.connect(_sim_press.bind(i))
 		h.add_child(b)
 		_sim_btns.append(b)
 	_sim_seq.clear()
-	for i in 5:
+	for i in 3 + _sim_rounds:
 		_sim_seq.append(randi() % 4)
 	_sim_round = 0
 	_sim_play.call_deferred()
@@ -459,14 +497,14 @@ func _sim_flash(i: int) -> void:
 func _sim_play() -> void:
 	_sim_lock = true
 	_sim_i = 0
-	_ptitle.text = "Слухай… (раунд %d з 3)" % (_sim_round + 1)
+	_ptitle.text = "Слухай… (раунд %d з %d)" % [_sim_round + 1, _sim_rounds]
 	await get_tree().create_timer(0.8).timeout
 	for k in _sim_len():
 		if not _puzzle.visible:
 			return
 		_sim_flash(_sim_seq[k])
 		await get_tree().create_timer(0.65).timeout
-	_ptitle.text = "Тепер ти! (раунд %d з 3)" % (_sim_round + 1)
+	_ptitle.text = "Тепер ти! (раунд %d з %d)" % [_sim_round + 1, _sim_rounds]
 	_sim_lock = false
 
 
@@ -482,9 +520,9 @@ func _sim_press(i: int) -> void:
 	_sim_i += 1
 	if _sim_i >= _sim_len():
 		_sim_round += 1
-		if _sim_round >= 3:
+		if _sim_round >= _sim_rounds:
 			_sim_lock = true
-			_solved("Сундук відчинився!")
+			_solved("Чудово! Мелодія правильна!")
 		else:
 			_sim_lock = true
 			get_tree().create_timer(0.6).timeout.connect(_sim_play)
@@ -548,8 +586,16 @@ var _rh_hits := 0
 var _rh_zone := Vector2(0.4, 0.6)
 
 
-func _puzzle_rhythm() -> void:
-	_ptitle.text = "Бий молотом, коли стрілка в зеленому! (0/5)"
+var _rh_need := 5
+var _rh_title := ""
+var _rh_ok := ""
+
+
+func _puzzle_rhythm(title: String, ok_text: String, need: int, btn: String) -> void:
+	_rh_need = need
+	_rh_title = title
+	_rh_ok = ok_text
+	_ptitle.text = "%s (0/%d)" % [title, need]
 	_rh_hits = 0
 	_rh_t = 0.0
 	_rh_bar = Control.new()
@@ -558,7 +604,7 @@ func _puzzle_rhythm() -> void:
 	var cc := CenterContainer.new()
 	cc.add_child(_rh_bar)
 	_pbox.add_child(cc)
-	var b := _button("Удар!", Color(0.85, 0.35, 0.2), 34)
+	var b := _button(btn, Color(0.85, 0.35, 0.2), 34)
 	b.custom_minimum_size = Vector2(0, 90)
 	b.pressed.connect(_rh_hit)
 	_pbox.add_child(b)
@@ -576,6 +622,8 @@ func _rh_pos() -> float:
 
 
 func _rh_draw() -> void:
+	if _rh_bar == null or not is_instance_valid(_rh_bar):
+		return
 	var s := _rh_bar.size
 	_rh_bar.draw_rect(Rect2(Vector2.ZERO, s), Color(0.35, 0.25, 0.2))
 	_rh_bar.draw_rect(Rect2(Vector2(_rh_zone.x * s.x, 0), Vector2((_rh_zone.y - _rh_zone.x) * s.x, s.y)), Color(0.3, 0.8, 0.35))
@@ -588,17 +636,231 @@ func _rh_hit() -> void:
 	if p >= _rh_zone.x and p <= _rh_zone.y:
 		_rh_hits += 1
 		story._audio("metal_drop", -4.0, 1.3)
-		_ptitle.text = "Дзень! Влучно! (%d/5)" % _rh_hits
-		if _rh_hits >= 5:
-			_solved("Ключ-ліхтар викуваний!")
+		_ptitle.text = "Влучно! (%d/%d)" % [_rh_hits, _rh_need]
+		if _rh_hits >= _rh_need:
+			_solved(_rh_ok)
 			return
 		_rh_new_zone()
 	else:
 		story._audio("chop", -8.0, 0.8)
-		_ptitle.text = "Мимо! Чекай на зелене. (%d/5)" % _rh_hits
+		_ptitle.text = "Мимо! Чекай на зелене. (%d/%d)" % [_rh_hits, _rh_need]
 
 
 func _physics_process(delta: float) -> void:
-	if _puzzle.visible and _rh_bar and is_instance_valid(_rh_bar):
+	if not _puzzle.visible:
+		return
+	if _rh_bar and is_instance_valid(_rh_bar):
 		_rh_t += delta
 		_rh_bar.queue_redraw()
+	if _tug_bar and is_instance_valid(_tug_bar):
+		_tug_tick(delta)
+	if _bal_bar and is_instance_valid(_bal_bar):
+		_bal_tick(delta)
+
+
+# --- перетягування каната: тисни швидко, щоб перетягнути
+var _tug_bar: Control
+var _tug := 0.5
+var _tug_left := 0.0
+
+
+func _puzzle_tug() -> void:
+	_ptitle.text = "Тягни! Тисни швидко-швидко, доки стрічка не перейде на твій бік"
+	_tug = 0.5
+	_tug_left = 15.0
+	_tug_bar = Control.new()
+	_tug_bar.custom_minimum_size = Vector2(640, 60)
+	_tug_bar.draw.connect(func():
+		if _tug_bar == null:
+			return
+		var sz := _tug_bar.size
+		_tug_bar.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.85, 0.75, 0.55))
+		_tug_bar.draw_rect(Rect2(Vector2(sz.x * 0.85, 0), Vector2(sz.x * 0.15, sz.y)), Color(0.4, 0.75, 0.4))
+		_tug_bar.draw_rect(Rect2(Vector2(sz.x * _tug - 6, -6), Vector2(12, sz.y + 12)), Color(0.85, 0.2, 0.2)))
+	var cc := CenterContainer.new()
+	cc.add_child(_tug_bar)
+	_pbox.add_child(cc)
+	var b := _button("Тягни!", Color(0.85, 0.45, 0.2), 34)
+	b.custom_minimum_size = Vector2(0, 90)
+	b.pressed.connect(func():
+		_tug = minf(1.0, _tug + 0.035)
+		if _tug >= 0.85:
+			_tug_bar = null
+			_solved("Перетягнула! Колосок твій!"))
+	_pbox.add_child(b)
+
+
+func _tug_tick(delta: float) -> void:
+	_tug = maxf(0.0, _tug - delta * 0.09)                  # суперник тягне назад
+	_tug_left -= delta
+	if _tug_left <= 0.0:
+		_tug = 0.5
+		_tug_left = 15.0
+		_ptitle.text = "Ох, не встигла! Ще раз — тисни швидше!"
+	_tug_bar.queue_redraw()
+
+
+# --- біг з яйцем у ложці: тримай яйце посередині (◀ ▶), 12 секунд
+var _bal_bar: Control
+var _bal := 0.0
+var _bal_v := 0.0
+var _bal_left := 0.0
+
+
+func _puzzle_balance() -> void:
+	_ptitle.text = "Біг з яйцем у ложці: не дай яйцю скотитися! (12 с)"
+	_bal = 0.0
+	_bal_v = 0.0
+	_bal_left = 12.0
+	_bal_bar = Control.new()
+	_bal_bar.custom_minimum_size = Vector2(640, 60)
+	_bal_bar.draw.connect(func():
+		if _bal_bar == null:
+			return
+		var sz := _bal_bar.size
+		_bal_bar.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.75, 0.7, 0.6))
+		_bal_bar.draw_rect(Rect2(Vector2(sz.x * 0.3, 0), Vector2(sz.x * 0.4, sz.y)), Color(0.55, 0.8, 0.5))
+		_bal_bar.draw_circle(Vector2(sz.x * (0.5 + _bal * 0.5), sz.y / 2.0), 22.0, Color(0.98, 0.95, 0.88)))
+	var cc := CenterContainer.new()
+	cc.add_child(_bal_bar)
+	_pbox.add_child(cc)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 30)
+	var l := _button("◀", Color(0.45, 0.55, 0.85), 40)
+	l.custom_minimum_size = Vector2(160, 90)
+	l.pressed.connect(func(): _bal_v -= 0.35)
+	var r := _button("▶", Color(0.45, 0.55, 0.85), 40)
+	r.custom_minimum_size = Vector2(160, 90)
+	r.pressed.connect(func(): _bal_v += 0.35)
+	h.add_child(l)
+	h.add_child(r)
+	_pbox.add_child(h)
+
+
+func _bal_tick(delta: float) -> void:
+	_bal_v += randf_range(-1.0, 1.0) * delta * 1.6 + _bal * delta * 1.2      # яйце котиться саме
+	_bal_v = clampf(_bal_v, -1.2, 1.2)
+	_bal += _bal_v * delta
+	_bal_left -= delta
+	if absf(_bal) >= 1.0:
+		_bal = 0.0
+		_bal_v = 0.0
+		_bal_left = 12.0
+		_ptitle.text = "Ой, яйце впало! Ще раз — тримай його в зеленому."
+		story._audio("pop", -4.0, 0.6)
+	elif _bal_left <= 0.0:
+		_bal_bar = null
+		_solved("Добігла з цілим яйцем!")
+		return
+	else:
+		_ptitle.text = "Тримай яйце в зеленому! Лишилось %d с" % ceili(_bal_left)
+	_bal_bar.queue_redraw()
+
+
+# --- по порядку: торкайся крижин від 1 до 6
+var _ord_next := 1
+
+
+func _puzzle_order() -> void:
+	_ptitle.text = "Торкайся крижин по порядку: від 1 до 6"
+	_ord_next = 1
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 12)
+	g.add_theme_constant_override("v_separation", 12)
+	var cc := CenterContainer.new()
+	cc.add_child(g)
+	_pbox.add_child(cc)
+	var nums := [1, 2, 3, 4, 5, 6]
+	nums.shuffle()
+	for k in nums:
+		var b := _button(str(k), Color(0.55, 0.75, 0.95), 46)
+		b.custom_minimum_size = Vector2(150, 110)
+		b.pressed.connect(func():
+			if k == _ord_next:
+				story._audio("pop", -6.0, 0.8 + k * 0.1)
+				b.disabled = true
+				b.modulate = Color(1, 1, 1, 0.35)
+				_ord_next += 1
+				if _ord_next > 6:
+					_solved("Крижини стали на місце — шестерня твоя!")
+			else:
+				_ptitle.text = "Ковзнуло! Шукай число %d" % _ord_next)
+		g.add_child(b)
+
+
+# --- пари: знайди однакові картки
+var _pr_open: Array = []
+var _pr_left := 0
+
+
+func _puzzle_pairs() -> void:
+	_ptitle.text = "Знайди пари однакових квіток для віночка"
+	var sym := ["✿", "❀", "☀", "♥", "★", "❄"]
+	var deck: Array = []
+	for x in sym:
+		deck.append(x)
+		deck.append(x)
+	deck.shuffle()
+	_pr_open.clear()
+	_pr_left = sym.size()
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	var cc := CenterContainer.new()
+	cc.add_child(g)
+	_pbox.add_child(cc)
+	for x in deck:
+		var b := _button("?", Color(0.6, 0.45, 0.75), 44)
+		b.custom_minimum_size = Vector2(120, 100)
+		b.set_meta("sym", x)
+		b.pressed.connect(func():
+			if b.text != "?" or _pr_open.size() >= 2:
+				return
+			b.text = String(b.get_meta("sym"))
+			_pr_open.append(b)
+			if _pr_open.size() == 2:
+				var a: Button = _pr_open[0]
+				var c: Button = _pr_open[1]
+				if a.text == c.text:
+					story._audio("sparkle", -6.0)
+					a.disabled = true
+					c.disabled = true
+					_pr_open.clear()
+					_pr_left -= 1
+					if _pr_left <= 0:
+						_solved("Віночок сплетено!")
+				else:
+					get_tree().create_timer(0.7).timeout.connect(func():
+						a.text = "?"
+						c.text = "?"
+						_pr_open.clear()))
+		g.add_child(b)
+
+
+# ------------------------------------------------------------------ вибір відповіді
+func open_choice(q: String, options: Array, done: Callable) -> void:
+	_pdone = Callable()
+	for c in _pbox.get_children():
+		c.queue_free()
+	_ptitle = _label(q, 26, Color(0.45, 0.25, 0.6))
+	_ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pbox.add_child(_ptitle)
+	for i in options.size():
+		var b := _button(String(options[i]), Color(0.45, 0.55, 0.8), 22)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.pressed.connect(func():
+			_click()
+			_puzzle.visible = false
+			done.call(i))
+		_pbox.add_child(b)
+	var close := _button("Подумаю пізніше", Color(0.6, 0.55, 0.65), 20)
+	close.pressed.connect(func():
+		_click()
+		_puzzle.visible = false)
+	_pbox.add_child(close)
+	_puzzle.visible = true
+	_journal.visible = false
+	move_to_front()
