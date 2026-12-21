@@ -552,7 +552,7 @@ func _sync_world() -> void:
 			var r := _make_runner(String(m["runner"]))
 			root3d.add_child(r)
 			r.global_position = _ground(path[0])
-			runners[id] = {"node": r, "path": path, "i": 1, "wait": 0.0, "fleeing": false}
+			runners[id] = {"node": r, "path": path, "i": 1, "wait": 0.0, "fleeing": false, "m": m}
 
 
 func _off(m: Dictionary, base: Vector3, o: Vector3) -> Vector3:
@@ -685,7 +685,12 @@ func _anim(delta: float) -> void:
 		var n: Node3D = runners[id]["node"]
 		if is_instance_valid(n) and n.get_child_count() > 0:
 			var body := n.get_child(0) as Node3D
-			body.position.y = absf(sin(_t * 12.0)) * 0.05 if runners[id]["fleeing"] else 0.0
+			var run: bool = runners[id]["fleeing"]
+			var big: bool = runners[id]["m"].get("runner", "") in ["bear", "serpent"]
+			var fq := 5.0 if big else 12.0                 # великі ступають повільніше й важче
+			body.position.y = absf(sin(_t * fq)) * (0.12 if big else 0.05) if run else 0.0
+			body.rotation.z = sin(_t * fq) * (0.05 if big else 0.08) if run else 0.0
+			body.rotation.x = sin(_t * fq * 2.0) * 0.03 if run else 0.0
 	for id in _watch:
 		for wn in _watch[id]:
 			if is_instance_valid(wn):
@@ -804,6 +809,19 @@ func _ensure_spirit() -> void:
 		return
 	bell_spirit = Node3D.new()
 	bell_spirit.name = "Дзвіночок"
+	var mf := _model("story_fairy", 0.34)
+	if mf:
+		bell_spirit.add_child(mf)
+		mf.position.y = -0.17
+		var lf := OmniLight3D.new()
+		lf.light_color = Color(1.0, 0.85, 0.5)
+		lf.light_energy = 0.9
+		lf.omni_range = 3.0
+		bell_spirit.add_child(lf)
+		root3d.add_child(bell_spirit)
+		if main:
+			bell_spirit.global_position = main._player_pos() + Vector3(0.7, 1.7, 0.5)
+		return
 	var gold := Util.mat(Color(1.0, 0.8, 0.3), 0.3, 0.6, Color(1.0, 0.75, 0.3), 1.6)
 	bell_spirit.add_child(Util.cyl(0.05, 0.14, 0.18, gold, Vector3(0, 0, 0)))      # дзвоник
 	bell_spirit.add_child(Util.sphere(0.06, gold, Vector3(0, 0.12, 0)))
@@ -863,8 +881,12 @@ func _make_item(kind: String) -> Node3D:
 				n.add_child(Util.box(Vector3(0.05, 0.03, 0.03), m, Vector3(cos(a) * 0.1, 0, sin(a) * 0.1), Vector3(0, -a, 0)))
 		"crystal":
 			var c := Color(0.5, 0.85, 1.0)
-			var m := Util.mat(c, 0.1, 0.1, c, 2.0)
-			n.add_child(Util.cyl(0.01, 0.08, 0.3, m))
+			var mc := _model("story_crystal", 0.35, "y", 0.0, 0.8)
+			if mc:
+				n.add_child(mc)
+				mc.position.y = -0.2
+			else:
+				n.add_child(Util.cyl(0.01, 0.08, 0.3, Util.mat(c, 0.1, 0.1, c, 2.0)))
 			glow = c
 		"berry":
 			var m := Util.mat(Color(0.6, 0.1, 0.2), 0.4, 0.0, Color(0.6, 0.1, 0.2), 0.4)
@@ -932,6 +954,21 @@ func _make_runner(kind: String) -> Node3D:
 	var cu := Util.mat(Color(0.8, 0.5, 0.25), 0.35, 0.85)
 	var dk := Util.mat(Color(0.25, 0.2, 0.18), 0.5, 0.6)
 	var s: float = {"dog": 1.0, "bear": 2.6, "serpent": 2.2, "mouse": 0.45}.get(kind, 0.45)
+	# моделі з Meshy: [довжина, м; вісь довжини; поворот, щоб голова дивилась уперед (+Z)]
+	var spec: Array = {"mouse": [0.6, "z", 0.0], "dog": [1.1, "realx", PI / 2.0], "bear": [2.8, "realx", PI / 2.0],
+		"serpent": [4.2, "z", 0.0]}.get(kind, [])
+	var mm := _model("story_" + kind, spec[0], spec[1], spec[2]) if not spec.is_empty() else null
+	if mm:                                         # заводна іграшка: їде рівно, лише підстрибує й хитається (як справжня заводна)
+		body.add_child(mm)
+		var lbm := Label3D.new()
+		lbm.text = {"dog": "Заводний пес", "bear": "Заводний Ведмідь", "serpent": "Механічний Змій"}.get(kind, "Заводна мишка")
+		lbm.font_size = 40
+		lbm.outline_size = 10
+		lbm.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbm.position = Vector3(0, {"dog": 1.2, "bear": 2.4, "serpent": 1.4}.get(kind, 0.75), 0)
+		lbm.no_depth_test = true
+		n.add_child(lbm)
+		return n
 	body.add_child(Util.capsule(0.16 * s, 0.6 * s, cu, Vector3(0, 0.32 * s, 0), Vector3(PI / 2, 0, 0)))      # тулуб
 	body.add_child(Util.sphere(0.13 * s, cu, Vector3(0, 0.45 * s, 0.33 * s)))                                # голова
 	body.add_child(Util.sphere(0.03 * s, dk, Vector3(-0.06 * s, 0.5 * s, 0.44 * s)))
@@ -1117,13 +1154,22 @@ func _make_watcher(kind: String) -> Node3D:
 	var cu := Util.mat(Color(0.75, 0.48, 0.25), 0.35, 0.85)
 	var dk := Util.mat(Color(0.2, 0.17, 0.15), 0.5, 0.6)
 	var h := 1.6 if kind == "owl" else 1.9
-	n.add_child(Util.cyl(0.06, 0.08, h, Util.mat(Color(0.35, 0.25, 0.15), 0.8), Vector3(0, h / 2.0, 0)))
-	head.position = Vector3(0, h + 0.2, 0)
-	head.add_child(Util.sphere(0.22 if kind == "owl" else 0.28, cu))
+	var wm := _model("story_" + kind, 0.6 if kind == "owl" else 1.8)
+	if wm and kind == "guard":
+		h = 0.0                                    # вартовий стоїть на землі й обертається весь
+	if h > 0.0:
+		n.add_child(Util.cyl(0.06, 0.08, h, Util.mat(Color(0.35, 0.25, 0.15), 0.8), Vector3(0, h / 2.0, 0)))
+	head.position = Vector3(0, h + 0.2, 0) if h > 0.0 else Vector3.ZERO
+	if wm:
+		head.add_child(wm)
+		wm.position.y = -0.3 if kind == "owl" else 0.0
+	else:
+		head.add_child(Util.sphere(0.22 if kind == "owl" else 0.28, cu))
 	var eye := Util.mat(Color(1, 0.3, 0.2), 0.3, 0.0, Color(1, 0.25, 0.1), 2.5)
-	head.add_child(Util.sphere(0.06, eye, Vector3(-0.08, 0.05, 0.18)))
-	head.add_child(Util.sphere(0.06, eye, Vector3(0.08, 0.05, 0.18)))
-	if kind == "owl":
+	if wm == null:
+		head.add_child(Util.sphere(0.06, eye, Vector3(-0.08, 0.05, 0.18)))
+		head.add_child(Util.sphere(0.06, eye, Vector3(0.08, 0.05, 0.18)))
+	if kind == "owl" and wm == null:
 		head.add_child(Util.box(Vector3(0.06, 0.12, 0.04), dk, Vector3(-0.12, 0.22, 0), Vector3(0, 0, 0.3)))
 		head.add_child(Util.box(Vector3(0.06, 0.12, 0.04), dk, Vector3(0.12, 0.22, 0), Vector3(0, 0, -0.3)))
 	var cone_m := StandardMaterial3D.new()
@@ -1141,7 +1187,7 @@ func _make_watcher(kind: String) -> Node3D:
 	cm.material_override = cone_m
 	cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cm.rotation = Vector3(PI / 2, 0, 0)
-	cm.position = Vector3(0, -(h + 0.2) + 0.15, WATCH_R / 2.0)
+	cm.position = Vector3(0, (-(h + 0.2) if h > 0.0 else 0.0) + 0.15, WATCH_R / 2.0)
 	cm.scale = Vector3(1, 1, 0.08)
 	head.add_child(cm)
 	return n
@@ -1250,10 +1296,14 @@ func _ride_tick(id: String, delta: float) -> void:
 	n.global_position = Vector3(p.x, p.y + y, p.z) + Vector3(0, sin(_t * 3.0) * 0.04, 0)
 	n.rotation.y = atan2(b.x - a.x, b.z - a.z)
 	if main and main.girl:
-		main._nika_put(n.global_position + Vector3(0, 0.12, 0), n.rotation.y)
+		main._nika_put(n.global_position + Vector3(0, float(n.get_meta("deck", 0.12)), 0), n.rotation.y)
 
 
 func _make_vessel(kind: String) -> Node3D:
+	var mv := _model("story_cart" if kind == "cart" else "story_raft", 1.6 if kind == "cart" else 2.7, "realx", PI / 2.0)
+	if mv:
+		mv.set_meta("deck", 0.55 if kind == "cart" else 0.22)     # на якій висоті стоїть Ніка
+		return mv
 	var n := Node3D.new()
 	var wood := Util.mat(Color(0.5, 0.34, 0.2), 0.85)
 	if kind == "cart":
@@ -1295,6 +1345,34 @@ func _sync_props() -> void:
 			if is_instance_valid(_props[i]):
 				_props[i].queue_free()
 			_props.erase(i)
+
+
+func _model(id: String, size: float, axis := "y", yaw := 0.0, glow := 0.0) -> Node3D:
+	## Модель з Meshy (assets/models/<id>.glb) у вузлі-обгортці; null — якщо файлу нема (тоді лишається проста фігура).
+	if not Models.exists(id) or root3d == null:
+		return null
+	var h := Models.spawn(root3d, id, size, axis)
+	if h == null:
+		return null
+	root3d.remove_child(h)
+	var m: Node3D = h.get_meta("model") if h.has_meta("model") else null
+	if m and yaw != 0.0:
+		m.rotation.y += yaw
+	if glow > 0.0:                                 # кристали світяться власною текстурою
+		for mi in h.find_children("*", "MeshInstance3D", true, false):
+			var msh := (mi as MeshInstance3D).mesh
+			for si in msh.get_surface_count():
+				var sm := msh.surface_get_material(si) as StandardMaterial3D
+				if sm:
+					var nm := sm.duplicate() as StandardMaterial3D
+					nm.emission_enabled = true
+					nm.emission_texture = sm.albedo_texture
+					nm.emission = Color(1, 1, 1)
+					nm.emission_energy_multiplier = glow
+					(mi as MeshInstance3D).set_surface_override_material(si, nm)
+	for mi in h.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if glow > 0.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return h
 
 
 func _make_prop(kind: String) -> Node3D:
@@ -1356,6 +1434,9 @@ func _make_prop(kind: String) -> Node3D:
 			n.add_child(sn)
 			return n
 		"bell":
+			var mb := _model("story_bell", 1.3)
+			if mb:
+				return mb
 			var n := Node3D.new()
 			var br := Util.mat(Color(0.8, 0.6, 0.3), 0.25, 0.9, Color(0.6, 0.4, 0.1), 0.4)
 			n.add_child(Util.cyl(0.25, 0.75, 1.1, br, Vector3(0, 0.55, 0)))
@@ -1490,7 +1571,11 @@ func _ensure_zone() -> void:
 		var c: Color = cols[i % cols.size()]
 		var cm := Util.mat(c, 0.2, 0.1, c, 2.2)
 		var cp := Vector3(cos(a) * r, 0, sin(a) * r)
-		for k in 3:
+		var mz := _model("story_crystal", rng.randf_range(0.8, 2.0), "y", rng.randf() * TAU, 0.8)
+		if mz:
+			zone.add_child(mz)
+			mz.position = cp
+		for k in (0 if mz else 3):
 			zone.add_child(Util.cyl(0.02, 0.18, rng.randf_range(0.6, 1.6), cm, cp + Vector3(rng.randf_range(-0.4, 0.4), 0.4, rng.randf_range(-0.4, 0.4)),
 				Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))))
 		if i % 3 == 0:
