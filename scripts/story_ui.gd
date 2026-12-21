@@ -360,7 +360,7 @@ func open_puzzle(kind: String, done: Callable) -> void:
 		"bellows":
 			_puzzle_rhythm("Роздувай міхи, коли стрілка в зеленому — жар має бути рівний!", "Метал розплавився — дзвін відлито!", 6, "Дмух!")
 		"jump":
-			_puzzle_rhythm("Стрибай через вогнище, коли полум'я в зеленому!", "Гоп! Перестрибнула!", 3, "Стриб!")
+			_puzzle_rhythm("Стрибай через вогнище, коли полум'я в зеленому!", "Гоп! Перестрибну[ла|в]!", 3, "Стриб!")
 		"tug":
 			_puzzle_tug()
 		"balance":
@@ -389,7 +389,7 @@ func _finish(ok: bool) -> void:
 
 
 func _solved(text: String) -> void:
-	_ptitle.text = text
+	_ptitle.text = story.fx(text)
 	story._audio("magic_bells", -4.0)
 	get_tree().create_timer(1.2).timeout.connect(func():
 		if _puzzle.visible:
@@ -686,7 +686,7 @@ func _puzzle_tug() -> void:
 		_tug = minf(1.0, _tug + 0.035)
 		if _tug >= 0.85:
 			_tug_bar = null
-			_solved("Перетягнула! Колосок твій!"))
+			_solved("Перетягну[ла|в]! Колосок твій!"))
 	_pbox.add_child(b)
 
 
@@ -696,7 +696,7 @@ func _tug_tick(delta: float) -> void:
 	if _tug_left <= 0.0:
 		_tug = 0.5
 		_tug_left = 15.0
-		_ptitle.text = "Ох, не встигла! Ще раз — тисни швидше!"
+		_ptitle.text = story.fx("Ох, не встиг[ла|]! Ще раз — тисни швидше!")
 	_tug_bar.queue_redraw()
 
 
@@ -751,7 +751,7 @@ func _bal_tick(delta: float) -> void:
 		story._audio("pop", -4.0, 0.6)
 	elif _bal_left <= 0.0:
 		_bal_bar = null
-		_solved("Добігла з цілим яйцем!")
+		_solved("Добіг[ла|] з цілим яйцем!")
 		return
 	else:
 		_ptitle.text = "Тримай яйце в зеленому! Лишилось %d с" % ceili(_bal_left)
@@ -845,11 +845,11 @@ func open_choice(q: String, options: Array, done: Callable) -> void:
 	_pdone = Callable()
 	for c in _pbox.get_children():
 		c.queue_free()
-	_ptitle = _label(q, 26, Color(0.45, 0.25, 0.6))
+	_ptitle = _label(story.fx(q), 26, Color(0.45, 0.25, 0.6))
 	_ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pbox.add_child(_ptitle)
 	for i in options.size():
-		var b := _button(String(options[i]), Color(0.45, 0.55, 0.8), 22)
+		var b := _button(story.fx(String(options[i])), Color(0.45, 0.55, 0.8), 22)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.pressed.connect(func():
 			_click()

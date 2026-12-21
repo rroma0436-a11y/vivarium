@@ -972,6 +972,35 @@ func map_markers() -> Array:
 	return out
 
 
+# ------------------------------------------------------------------ герой: ім'я й рід у текстах
+## У текстах сюжету: {ім'я} — ім'я героя, {ім'я_кл} — звертання (кличний відмінок),
+## [жіноче|чоловіче] — слово за родом героя (Ніка й Карлі — дівчатка, Тимко й Стьопа — хлопці).
+const HERO_NAMES := {"girl": ["Ніка", "Ніко"], "karli": ["Карлі", "Карлі"], "timko": ["Тимко", "Тимку"], "stopa": ["Стьопа", "Стьопо"]}
+const HERO_GIRLS := ["girl", "karli"]
+var _rx_gender: RegEx = null
+
+
+func hero_id() -> String:
+	var h = main.get("hero") if main else null
+	return String(h) if h != null and HERO_NAMES.has(String(h)) else "girl"
+
+
+func fx(text: String) -> String:
+	var h := hero_id()
+	var nm: Array = HERO_NAMES[h]
+	var t := text.replace("{ім'я_кл}", nm[1]).replace("{ім'я}", nm[0])
+	if _rx_gender == null:
+		_rx_gender = RegEx.new()
+		_rx_gender.compile("\\[([^\\[\\]|]*)\\|([^\\[\\]|]*)\\]")
+	var girl := h in HERO_GIRLS
+	var out := ""
+	var at := 0
+	for m in _rx_gender.search_all(t):
+		out += t.substr(at, m.get_start() - at) + (m.get_string(1) if girl else m.get_string(2))
+		at = m.get_end()
+	return out + t.substr(at)
+
+
 # ------------------------------------------------------------------ діалоги, звук
 const FACES := {"Ніка": "girl", "Бабуся Галя": "granny", "Дідусь Петро": "grandpa", "Beep": "beep", "Тарасик": "kid"}
 
@@ -987,7 +1016,7 @@ func _say(lines: Array, then := Callable()) -> void:
 		if FACES.has(who):
 			var f := "res://assets/ui/%s.png" % FACES[who]
 			tex = load(f) if ResourceLoader.exists(f) else null
-		main.hud.show_dialog(who, lines[i][1], tex, then if i == lines.size() - 1 else Callable(), tex != null)
+		main.hud.show_dialog(who, fx(String(lines[i][1])), tex, then if i == lines.size() - 1 else Callable(), tex != null)
 
 
 func _audio(id: String, db := 0.0, pitch := 1.0) -> void:
