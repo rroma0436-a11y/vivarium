@@ -285,6 +285,8 @@ func _process(delta: float) -> void:
 	if not started():
 		return
 	_anim(delta)
+	for cid in _cranes:
+		_crane_anim(_cranes[cid], delta)
 	_acc += delta
 	if _acc < 0.2:
 		return
@@ -707,6 +709,14 @@ func _run_chase(m: Dictionary, me: Vector3, dt: float) -> void:
 
 
 func _anim(delta: float) -> void:
+	for pi in _props:                                  # Годинникар розмовляє, коли герой поруч (і поки відкрита розмова)
+		var pn = _props[pi]
+		if is_instance_valid(pn) and (pn as Node).has_meta("talk_ap") and main:
+			var ap: AnimationPlayer = pn.get_meta("talk_ap")
+			var near := _flat(main._player_pos(), (pn as Node3D).global_position) < 6.0
+			var want := ("Talk_Passionately" if main.hud.dialog_open() else "Stand_and_Chat") if near else "Idle_3"
+			if ap.current_animation != want:
+				ap.play(want, 0.4)
 	for id in items:
 		for n in items[id]:
 			if is_instance_valid(n) and n.visible:
@@ -1435,17 +1445,22 @@ func _make_prop(kind: String) -> Node3D:
 			h.add_child(lb)
 			return h
 		"clockmaker":
-			var h := Models.spawn(root3d, "zakhar", 1.8)        # тимчасово: модель Захара в темному — потім власна модель Годинникаря
-			if h == null:
-				return null
-			root3d.remove_child(h)
-			var dark := Util.mat(Color(0.28, 0.22, 0.3), 0.7, 0.2)
-			for mi in h.find_children("*", "MeshInstance3D", true, false):
-				(mi as MeshInstance3D).material_overlay = null
-				(mi as MeshInstance3D).material_override = dark
-			var hat := Util.cyl(0.16, 0.18, 0.22, Util.mat(Color(0.15, 0.12, 0.12)), Vector3(0, 1.88, 0))
-			h.add_child(hat)
-			h.add_child(Util.cyl(0.3, 0.3, 0.02, Util.mat(Color(0.15, 0.12, 0.12)), Vector3(0, 1.78, 0)))
+			var h := _model("story_clockmaker", 1.85)           # Годинникар з Meshy: стоїть, а коли герой поруч — розмовляє
+			if h:
+				var ap := Models.anim_player(h)
+				if ap:
+					Models.set_loop(ap, ["Idle_3", "Talk_Passionately", "Stand_and_Chat"])
+					ap.play("Idle_3")
+					h.set_meta("talk_ap", ap)
+			else:
+				h = Models.spawn(root3d, "zakhar", 1.8)        # запасна: Захар у темному
+				if h == null:
+					return null
+				root3d.remove_child(h)
+				var dark := Util.mat(Color(0.28, 0.22, 0.3), 0.7, 0.2)
+				for mi in h.find_children("*", "MeshInstance3D", true, false):
+					(mi as MeshInstance3D).material_overlay = null
+					(mi as MeshInstance3D).material_override = dark
 			var lb := Label3D.new()
 			lb.text = "Годинникар"
 			lb.font_size = 44
@@ -1708,6 +1723,9 @@ func _check_exit(me: Vector3) -> void:
 # ------------------------------------------------------------------ автокран (модель із Meshy, розрізана на шарніри)
 ## Поворотна частина, стріла (піднімається), висувна секція, гак на тросі. Керування — панель «Автокран» у story_ui.
 const CRANE_LEN := 10.5           # м: довжина автокрана
+const CRANE_SPEED := 6.0           # м/с: найбільша швидкість автокрана
+const CRANE_BASE := 4.3            # м: відстань між передньою й задніми осями
+const CRANE_WHEEL_R := 0.74        # м: радіус колеса
 const CRANE_SLIDE := 0.33         # висув стріли, в одиницях моделі (×CRANE_LEN м)
 
 
@@ -1725,7 +1743,16 @@ func _setup_crane(m: Dictionary) -> void:
 	var cr := {"node": h, "turn": h.find_child("Кран_Поворот", true, false), "boom": h.find_child("Кран_Стріла", true, false),
 		"slide": h.find_child("Кран_Висув", true, false), "hook": h.find_child("Кран_Гак", true, false),
 		"tip": h.find_child("Кран_Кінчик", true, false), "a_turn": 0.0, "a_boom": 0.0, "ext": 0.0, "rope": null,
-		"len": 2.0, "held": null, "cargo": [], "got": 0}
+		"len": 2.0, "held": null, "cargo": [], "got": 0,
+		"chassis": h.find_child("Кран_Шасі", true, false), "wheels": [], "doors": [], "spd": 0.0, "steer": 0.0, "roll": 0.0,
+		"door": 0.0, "door_t": 0.0}
+	for w in h.find_children("Кран_Колесо_*", "", true, false):
+		if not String(w.name).ends_with("_сітка"):
+			cr["wheels"].append(w)
+	for dn in ["Кран_Двері_Л", "Кран_Двері_П"]:
+		cr["doors"].append(h.find_child(dn, true, false))
+	if cr["chassis"]:                                # темна кабіна всередині, щоб у відчинені двері не було видно наскрізь
+		(cr["chassis"] as Node3D).add_child(Util.box(Vector3(0.11, 0.13, 0.225), Util.mat(Color(0.08, 0.08, 0.1), 0.9), Vector3(-0.262, 0.02, 0)))
 	var lb := Label3D.new()
 	lb.text = "Автокран"
 	lb.font_size = 56
@@ -1818,17 +1845,37 @@ func _run_crane(m: Dictionary, me: Vector3, dt: float) -> void:
 
 
 func crane_enter(id: String) -> void:
+	## Сісти в кабіну автокрана: двері відчиняються, герой у кабіні, далі — їхати або керувати стрілою.
 	if not _cranes.has(id) or ui == null:
 		return
 	_crane_on = id
+	var cr: Dictionary = _cranes[id]
+	cr["door_t"] = 1.0
 	ui.crane_panel(true)
-	if main and main.rig:
-		main.rig.dist_max = maxf(main.rig.dist_max, 34.0)
-		main.rig._want_dist = 22.0
-	_audio("door_close", -6.0)
+	if main:
+		main._mount_state = "story"
+		main._mount_kind = "crane"
+		if main.girl:
+			main.girl.visible = false
+		if main.rig:
+			main.rig.dist_max = maxf(main.rig.dist_max, 34.0)
+			main.rig._want_dist = 18.0
+	_audio("door_open", -6.0)
 
 
 func _crane_exit() -> void:
+	if _crane_on != "" and _cranes.has(_crane_on):
+		var cr: Dictionary = _cranes[_crane_on]
+		cr["spd"] = 0.0
+		cr["door_t"] = 1.0
+		if main and main.girl and cr["chassis"]:
+			var out: Vector3 = (cr["chassis"] as Node3D).to_global(Vector3(-0.26, 0, 0.2))
+			main.girl.visible = true
+			if String(main.get("_mount_state")) == "story":
+				main._mount_state = ""
+				main._mount_kind = ""
+			main._nika_put(_ground(out), (cr["node"] as Node3D).rotation.y - PI / 2.0)
+			_audio("door_close", -6.0)
 	_crane_on = ""
 	if ui:
 		ui.crane_panel(false)
@@ -1838,11 +1885,74 @@ func crane_leave() -> void:
 	_crane_exit()
 
 
+func _crane_anim(cr: Dictionary, dt: float) -> void:
+	## Двері (відчиняються на мить, коли сідаєш чи виходиш) і колеса.
+	cr["door_t"] = maxf(0.0, float(cr["door_t"]) - dt)
+	var want := 1.0 if float(cr["door_t"]) > 0.0 else 0.0
+	cr["door"] = move_toward(float(cr["door"]), want, dt * 3.0)
+	var a := smoothstep(0.0, 1.0, float(cr["door"])) * 1.15
+	var ds: Array = cr["doors"]
+	if ds.size() == 2:
+		if ds[0]:
+			(ds[0] as Node3D).rotation.y = -a
+		if ds[1]:
+			(ds[1] as Node3D).rotation.y = a
+	for w in cr["wheels"]:
+		var wn := w as Node3D
+		var front := String(wn.name).contains("_1")
+		wn.basis = Basis(Vector3.UP, float(cr["steer"]) if front else 0.0) * Basis(Vector3(0, 0, 1), float(cr["roll"]))
+
+
+func _crane_drive(cr: Dictionary, inp: Dictionary, dt: float) -> void:
+	var j := Vector2.ZERO
+	if main and main.hud and main.hud.get("flight") and main.hud.flight:
+		j = main.hud.flight.joy
+	var gas := j.y
+	var st := -j.x
+	if inp.get("fwd", false):
+		gas = 1.0
+	if inp.get("back", false):
+		gas = -1.0
+	if inp.get("sl", false):
+		st = 1.0
+	if inp.get("sr", false):
+		st = -1.0
+	var want := gas * (CRANE_SPEED if gas > 0.0 else CRANE_SPEED * 0.5)
+	cr["spd"] = move_toward(float(cr["spd"]), want, dt * (4.0 if absf(want) > 0.01 else 6.0))
+	cr["steer"] = move_toward(float(cr["steer"]), st * 0.5, dt * 1.6)
+	var spd := float(cr["spd"])
+	var h: Node3D = cr["node"]
+	if absf(spd) > 0.01:
+		h.rotation.y += spd * tan(float(cr["steer"])) / CRANE_BASE * dt
+		var f := -h.global_basis.x.normalized()
+		var np := h.global_position + Vector3(f.x, 0, f.z) * spd * dt
+		h.global_position = _ground(np)
+		cr["roll"] = wrapf(float(cr["roll"]) + spd * dt / CRANE_WHEEL_R, -PI, PI)
+	# герой у кабіні, камера стежить за краном
+	if main and main.girl and cr["chassis"]:
+		var seat: Vector3 = (cr["chassis"] as Node3D).to_global(Vector3(-0.27, 0.0, 0.05))
+		var g = main.girl
+		g.global_position = seat
+		g._pl_y = seat.y
+		if g._pl_body:
+			g._pl_body.global_position = Vector3(seat.x, 0, seat.z)
+		if main.rig:
+			var foc := h.global_position + Vector3(0, 3.0, 0)
+			main.rig.focus = foc
+			main.rig.target = foc
+			if absf(spd) > 0.5:
+				var f2 := -h.global_basis.x
+				var wy := rad_to_deg(atan2(f2.x, f2.z)) + 180.0
+				main.rig.yaw += wrapf(wy - main.rig.yaw, -180.0, 180.0) * (1.0 - exp(-dt * 1.2))
+				main.rig.yaw_center = main.rig.yaw
+
+
 func crane_tick(inp: Dictionary, dt: float) -> void:
 	## Кожен кадр, поки відкрита панель крана: inp — які кнопки затиснуто.
 	if _crane_on == "" or not _cranes.has(_crane_on):
 		return
 	var cr: Dictionary = _cranes[_crane_on]
+	_crane_drive(cr, inp, dt)
 	if inp.get("left", false):
 		cr["a_turn"] = float(cr["a_turn"]) + dt * 0.6
 	if inp.get("right", false):

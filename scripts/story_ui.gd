@@ -877,10 +877,12 @@ var _crane_pad: Control
 var _crane_info: Label
 var _crane_in := {}
 var _crane_id := ""
+var _crane_drive_g: Control
+var _crane_boom_g: Control
 
 
 func _build_crane() -> void:
-	_crane_btn = _button("Керувати автокраном", Color(0.9, 0.6, 0.1), 24)
+	_crane_btn = _button("Сісти в автокран", Color(0.9, 0.6, 0.1), 24)
 	_crane_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_crane_btn.offset_top = -190
 	_crane_btn.offset_bottom = -120
@@ -907,35 +909,51 @@ func _build_crane() -> void:
 	_crane_info = _label("", 20, Color(1, 0.9, 0.6))
 	_crane_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_crane_info)
+	_crane_drive_g = _crane_grid(v, 3, [["◀ Кермо", "sl"], ["Вперед ▲", "fwd"], ["Кермо ▶", "sr"],
+			["@boom", "Стріла й гак"], ["Назад ▼", "back"], ["@exit", "Вийти з кабіни"]])
+	_crane_boom_g = _crane_grid(v, 5, [["⟲ Ліворуч", "left"], ["Стріла ▲", "up"], ["Висунути", "out"], ["Гак ▼", "lower"], ["@grab", "Зачепити / Відпустити"],
+			["Праворуч ⟳", "right"], ["Стріла ▼", "down"], ["Засунути", "in"], ["Гак ▲", "raise"], ["@drive", "За кермо"]])
+
+
+func _crane_grid(v: VBoxContainer, cols: int, items: Array) -> Control:
 	var g := GridContainer.new()
-	g.columns = 5
+	g.columns = cols
 	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 8)
 	var cc := CenterContainer.new()
 	cc.add_child(g)
 	v.add_child(cc)
-	for e in [["⟲ Ліворуч", "left"], ["Стріла ▲", "up"], ["Висунути", "out"], ["Гак ▼", "lower"], ["", "grab"],
-			["Праворуч ⟳", "right"], ["Стріла ▼", "down"], ["Засунути", "in"], ["Гак ▲", "raise"], ["Вийти", "exit"]]:
-		var key: String = e[1]
-		if key == "grab":
-			var gb := _button("Зачепити / Відпустити", Color(0.85, 0.35, 0.2), 20)
-			gb.custom_minimum_size = Vector2(230, 70)
-			gb.pressed.connect(func(): story.crane_grab())
-			g.add_child(gb)
-			continue
-		if key == "exit":
-			var xb := _button("Вийти з крана", Color(0.55, 0.5, 0.6), 20)
-			xb.custom_minimum_size = Vector2(230, 70)
-			xb.pressed.connect(func():
-				_click()
-				story.crane_leave())
-			g.add_child(xb)
+	for e in items:
+		var key: String = e[1] if not String(e[0]).begins_with("@") else String(e[0]).substr(1)
+		if String(e[0]).begins_with("@"):
+			var col: Color = {"grab": Color(0.85, 0.35, 0.2), "exit": Color(0.55, 0.5, 0.6)}.get(key, Color(0.9, 0.6, 0.1))
+			var ab := _button(e[1], col, 20)
+			ab.custom_minimum_size = Vector2(230, 70)
+			ab.pressed.connect(_crane_act.bind(key))
+			g.add_child(ab)
 			continue
 		var b := _button(e[0], Color(0.45, 0.55, 0.8), 20)
 		b.custom_minimum_size = Vector2(160, 70)
 		b.button_down.connect(func(): _crane_in[key] = true)
 		b.button_up.connect(func(): _crane_in[key] = false)
 		g.add_child(b)
+	return cc
+
+
+func _crane_act(key: String) -> void:
+	_click()
+	if key == "grab":
+		story.crane_grab()
+	elif key == "exit":
+		story.crane_leave()
+	else:
+		crane_mode(key)
+
+
+func crane_mode(mode: String) -> void:
+	_crane_in.clear()
+	_crane_drive_g.visible = mode == "drive"
+	_crane_boom_g.visible = mode == "boom"
 
 
 func crane_offer(show: bool, id: String) -> void:
@@ -948,4 +966,5 @@ func crane_panel(on: bool) -> void:
 	_crane_in.clear()
 	if on:
 		_crane_btn.visible = false
+		crane_mode("drive")
 		move_to_front()
