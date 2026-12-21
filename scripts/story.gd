@@ -485,6 +485,9 @@ func _attach() -> void:
 	ui = UIScript.new()
 	ui.story = self
 	main.hud.add_child(ui)
+	var old_pp: Callable = main.hud.place_provider
+	main.hud.place_provider = func():              # під куполом — своя назва місця
+		return "Підземне царство" if in_zone() else (old_pp.call() if old_pp.is_valid() else "")
 	_build_clock_stall()
 	_apply_fx()
 	_sync_world()
