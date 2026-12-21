@@ -1,0 +1,604 @@
+extends Control
+## Інтерфейс сюжету: підказка зверху ліворуч (поточна ★ місія й відстань), журнал рівнів і місій,
+## банер рівня та головоломки (записка, дзвоники, шестерні, кування).
+
+const Data := preload("res://scripts/story_data.gd")
+
+var story                                # Story (автозавантаження)
+var hud                                  # hud.gd
+var _hint: Button
+var _journal: Control
+var _jbox: VBoxContainer
+var _puzzle: Control
+var _pbox: VBoxContainer
+var _ptitle: Label
+var _pdone: Callable
+var _banner: PanelContainer
+var _btitle: Label
+var _bsub: Label
+var _acc := 0.0
+
+
+func _ready() -> void:
+	hud = get_parent()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_hint()
+	_build_journal()
+	_build_puzzle()
+	_build_banner()
+	story.changed.connect(_refresh)
+	_refresh()
+
+
+func blocking() -> bool:
+	return _journal.visible or _puzzle.visible
+
+
+func puzzle_open() -> bool:
+	return _puzzle.visible
+
+
+func toast(t: String, secs := 2.5) -> void:
+	hud.toast(t, secs)
+
+
+func _font(b := true) -> Font:
+	return hud.bold if b else hud.title_font
+
+
+func _panel(col: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(22)
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 16
+	sb.content_margin_bottom = 16
+	sb.shadow_size = 6
+	sb.shadow_color = Color(0, 0, 0, 0.25)
+	return sb
+
+
+func _label(t: String, size := 22, col := Color(0.2, 0.12, 0.3), bold := true) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	if bold and hud.bold:
+		l.add_theme_font_override("font", hud.bold)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _button(t: String, col: Color, size := 22) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", size)
+	if hud.bold:
+		b.add_theme_font_override("font", hud.bold)
+	var sb := _panel(col)
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	var sp := sb.duplicate()
+	sp.bg_color = col.darkened(0.15)
+	b.add_theme_stylebox_override("pressed", sp)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	return b
+
+
+func _click() -> void:
+	story._audio("click", -6.0)
+
+
+# ------------------------------------------------------------------ підказка зверху
+func _build_hint() -> void:
+	_hint = Button.new()
+	_hint.focus_mode = Control.FOCUS_NONE
+	_hint.position = Vector2(16, 92)
+	_hint.add_theme_font_size_override("font_size", 19)
+	if hud.bold:
+		_hint.add_theme_font_override("font", hud.bold)
+	var sb := _panel(Color(0.3, 0.2, 0.45, 0.88))
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	for s in ["normal", "hover", "pressed"]:
+		_hint.add_theme_stylebox_override(s, sb)
+	_hint.add_theme_color_override("font_color", Color(1, 0.93, 0.7))
+	_hint.add_theme_color_override("font_hover_color", Color(1, 0.93, 0.7))
+	_hint.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+	_hint.pressed.connect(func():
+		_click()
+		toggle_journal())
+	add_child(_hint)
+
+
+func _process(delta: float) -> void:
+	_acc += delta
+	if _acc < 0.5:
+		return
+	_acc = 0.0
+	_update_hint()
+
+
+func _update_hint() -> void:
+	var on_map: bool = hud.big_map_open() if hud.has_method("big_map_open") else false
+	_hint.visible = not on_map and not _puzzle.visible and Game.state.get("location", "yard") == "yard"
+	if not story.started():
+		_hint.text = "★ Сюжет: почати пригоду"
+		return
+	if story.chapter_done():
+		_hint.text = "★ Розділ 1 пройдено! Далі буде…"
+		return
+	var m: Dictionary = story.main_mission()
+	if m.is_empty():
+		_hint.text = "★ Сюжет"
+		return
+	var t := "★ %s" % m["short"]
+	var c: int = story.count_of(m)
+	if c > 1:
+		t += "  %d/%d" % [story.prog(m["id"]), c]
+	var d: float = story.distance_to(m)
+	if d > 6.0:
+		t += "  · %d м" % int(d)
+	_hint.text = t
+	_hint.reset_size()
+
+
+# ------------------------------------------------------------------ журнал
+func _build_journal() -> void:
+	_journal = Control.new()
+	_journal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_journal.visible = false
+	add_child(_journal)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.35)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			_journal.visible = false)
+	_journal.add_child(dim)
+	var p := PanelContainer.new()
+	p.anchor_left = 0.5
+	p.anchor_right = 0.5
+	p.anchor_top = 0.08
+	p.anchor_bottom = 0.92
+	p.offset_left = -400
+	p.offset_right = 400
+	p.add_theme_stylebox_override("panel", _panel(Color(1.0, 0.97, 0.9, 0.98)))
+	_journal.add_child(p)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(sc)
+	_jbox = VBoxContainer.new()
+	_jbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_jbox.add_theme_constant_override("separation", 10)
+	sc.add_child(_jbox)
+
+
+func toggle_journal() -> void:
+	if not story.started():
+		story.begin()
+		return
+	_journal.visible = not _journal.visible
+	if _journal.visible:
+		_fill_journal()
+		move_to_front()
+
+
+func _refresh() -> void:
+	_update_hint()
+	if _journal.visible:
+		_fill_journal()
+
+
+func _fill_journal() -> void:
+	for c in _jbox.get_children():
+		c.queue_free()
+	_jbox.add_child(_label(Data.TITLE, 32, Color(0.45, 0.25, 0.6)))
+	_jbox.add_child(_label(Data.CHAPTER, 22, Color(0.5, 0.4, 0.55)))
+	var s: Dictionary = story.st()
+	var cur: int = int(s["level"])
+	var stars: Dictionary = s.get("stars", {})
+	for i in Data.LEVELS.size():
+		var lv: Dictionary = Data.LEVELS[i]
+		var head := "Рівень %d. %s" % [int(lv["n"]), lv["title"]]
+		if i < cur:
+			var k: int = int(stars.get(lv["id"], 1))
+			_jbox.add_child(_label("✓ " + head + "   " + "★".repeat(k) + "☆".repeat(3 - k), 21, Color(0.3, 0.55, 0.3)))
+			continue
+		if i > cur:
+			_jbox.add_child(_label("🔒 " + head, 21, Color(0.55, 0.55, 0.55), false))
+			continue
+		_jbox.add_child(HSeparator.new())
+		_jbox.add_child(_label("▶ " + head, 26, Color(0.75, 0.4, 0.1)))
+		var active: Array = story.active_missions()
+		for m in lv["missions"]:
+			var done: bool = story.is_done(m["id"])
+			var is_main: bool = m.get("main", false)
+			var open := active.has(m)
+			if is_main and not done and not open:
+				_jbox.add_child(_label("    ★ ???", 20, Color(0.6, 0.6, 0.6), false))
+				continue
+			var t: String = ("✓ " if done else ("★ " if is_main else "○ ")) + String(m["short"])
+			var c: int = story.count_of(m)
+			if not done and c > 1:
+				t += "  %d/%d" % [story.prog(m["id"]), c]
+			if not done:
+				var d: float = story.distance_to(m)
+				if d > 6.0:
+					t += "  · %d м" % int(d)
+			if not is_main:
+				t += "   (побічна)"
+			var row := HBoxContainer.new()
+			var l := _label("    " + t, 20, Color(0.35, 0.6, 0.35) if done else (Color(0.2, 0.12, 0.3) if is_main else Color(0.4, 0.35, 0.6)), is_main)
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(l)
+			if open and m["kind"] == "puzzle" and String(m.get("target", "")) == "":
+				var pb := _button("Грати", Color(0.85, 0.5, 0.2), 20)
+				var mid: String = m["id"]
+				pb.pressed.connect(func():
+					_click()
+					_journal.visible = false
+					story.retry_puzzle(mid))
+				row.add_child(pb)
+			_jbox.add_child(row)
+		_jbox.add_child(HSeparator.new())
+	if story.chapter_done():
+		_jbox.add_child(_label("Розділ 1 пройдено! Розділ 2 «Північний ліс» — скоро.", 22, Color(0.45, 0.25, 0.6)))
+	_jbox.add_child(_label("★ — основні місії (по черзі), ○ — побічні (зірочки за рівень). Золотий стовп світла й Дзвіночок показують дорогу.", 17, Color(0.45, 0.4, 0.5), false))
+	var close := _button("Закрити", Color(0.55, 0.45, 0.85))
+	close.pressed.connect(func():
+		_click()
+		_journal.visible = false)
+	_jbox.add_child(close)
+
+
+# ------------------------------------------------------------------ банер рівня
+func _build_banner() -> void:
+	_banner = PanelContainer.new()
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_banner.offset_top = 170
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.add_theme_stylebox_override("panel", _panel(Color(0.3, 0.18, 0.45, 0.92)))
+	var v := VBoxContainer.new()
+	_btitle = _label("", 40, Color(1, 0.85, 0.35))
+	_btitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bsub = _label("", 26, Color(1, 1, 1))
+	_bsub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_btitle)
+	v.add_child(_bsub)
+	_banner.add_child(v)
+	_banner.visible = false
+	add_child(_banner)
+
+
+func banner(title: String, sub: String) -> void:
+	_btitle.text = title
+	_bsub.text = sub
+	_banner.visible = true
+	_banner.modulate.a = 0.0
+	_banner.reset_size()
+	_banner.position.x = (size.x - _banner.size.x) / 2.0
+	var tw := create_tween()
+	tw.tween_property(_banner, "modulate:a", 1.0, 0.4)
+	tw.tween_interval(2.6)
+	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(func(): _banner.visible = false)
+
+
+# ------------------------------------------------------------------ головоломки
+func _build_puzzle() -> void:
+	_puzzle = Control.new()
+	_puzzle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_puzzle.visible = false
+	add_child(_puzzle)
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.03, 0.1, 0.55)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_puzzle.add_child(dim)
+	var p := PanelContainer.new()
+	p.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	p.custom_minimum_size = Vector2(760, 0)
+	p.add_theme_stylebox_override("panel", _panel(Color(1.0, 0.96, 0.88, 0.99)))
+	_puzzle.add_child(p)
+	_pbox = VBoxContainer.new()
+	_pbox.add_theme_constant_override("separation", 14)
+	p.add_child(_pbox)
+
+
+func open_puzzle(kind: String, done: Callable) -> void:
+	_pdone = done
+	for c in _pbox.get_children():
+		c.queue_free()
+	_ptitle = _label("", 28, Color(0.45, 0.25, 0.6))
+	_ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pbox.add_child(_ptitle)
+	match kind:
+		"note":
+			_puzzle_note()
+		"simon":
+			_puzzle_simon()
+		"gears":
+			_puzzle_gears()
+		"rhythm":
+			_puzzle_rhythm()
+	var close := _button("Пізніше", Color(0.6, 0.55, 0.65), 20)
+	close.pressed.connect(func():
+		_click()
+		_finish(false))
+	_pbox.add_child(close)
+	_puzzle.visible = true
+	_journal.visible = false
+	move_to_front()
+
+
+func _finish(ok: bool) -> void:
+	_puzzle.visible = false
+	set_process_input(false)
+	var cb := _pdone
+	_pdone = Callable()
+	if cb.is_valid():
+		cb.call(ok)
+
+
+func _solved(text: String) -> void:
+	_ptitle.text = text
+	story._audio("magic_bells", -4.0)
+	get_tree().create_timer(1.2).timeout.connect(func():
+		if _puzzle.visible:
+			_finish(true))
+
+
+# --- записка: 6 клаптиків — торкнись, щоб повернути, доки всі не стануть рівно
+const NOTE := ["Дзвін —", "у май-", "стерню.", "Опів-", "ночі.", "Г."]
+
+
+func _puzzle_note() -> void:
+	_ptitle.text = "Поверни клаптики, щоб прочитати записку"
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 12)
+	g.add_theme_constant_override("v_separation", 12)
+	_pbox.add_child(g)
+	var cc := CenterContainer.new()
+	_pbox.add_child(cc)
+	g.reparent(cc)
+	var rots := [1, 2, 3, 1, 3, 2]
+	rots.shuffle()
+	var pieces: Array = []
+	for i in NOTE.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(200, 110)
+		b.focus_mode = Control.FOCUS_NONE
+		b.text = ""
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.95, 0.92, 0.8)
+		sb.border_color = Color(0.6, 0.5, 0.35)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(6)
+		for s in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(s, sb)
+		var l := _label(NOTE[i], 34, Color(0.25, 0.15, 0.1))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		b.add_child(l)
+		var r: int = rots[i]
+		pieces.append([b, r])
+		g.add_child(b)
+		b.resized.connect(func():
+			l.pivot_offset = b.size / 2.0)
+		l.rotation = r * PI / 2.0
+		b.pressed.connect(func():
+			var e: Array = pieces[i]
+			e[1] = (int(e[1]) + 1) % 4
+			story._audio("page", -10.0, 1.0 + randf() * 0.2)
+			create_tween().tween_property(l, "rotation", l.rotation + PI / 2.0, 0.15)
+			var all_ok := true
+			for q in pieces:
+				if int(q[1]) != 0:
+					all_ok = false
+			if all_ok:
+				_solved("«Дзвін — у майстерню. Опівночі. Г.»"))
+
+
+# --- дзвоники: повтори мелодію (3 раунди: 3, 4, 5 нот)
+var _sim_seq: Array = []
+var _sim_i := 0
+var _sim_round := 0
+var _sim_btns: Array = []
+var _sim_lock := false
+const SIM_COLORS := [Color(0.9, 0.35, 0.35), Color(0.35, 0.6, 0.9), Color(0.95, 0.75, 0.2), Color(0.4, 0.75, 0.4)]
+const SIM_PITCH := [0.8, 1.0, 1.2, 1.45]
+
+
+func _puzzle_simon() -> void:
+	_ptitle.text = "Слухай і повторюй мелодію дзвоників"
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 18)
+	_pbox.add_child(h)
+	_sim_btns.clear()
+	for i in 4:
+		var b := _button("🔔", SIM_COLORS[i], 44)
+		b.custom_minimum_size = Vector2(140, 140)
+		b.pressed.connect(_sim_press.bind(i))
+		h.add_child(b)
+		_sim_btns.append(b)
+	_sim_seq.clear()
+	for i in 5:
+		_sim_seq.append(randi() % 4)
+	_sim_round = 0
+	_sim_play.call_deferred()
+
+
+func _sim_len() -> int:
+	return 3 + _sim_round
+
+
+func _sim_flash(i: int) -> void:
+	var b: Button = _sim_btns[i]
+	story._audio("magic_bells", -8.0, SIM_PITCH[i])
+	var tw := create_tween()
+	tw.tween_property(b, "modulate", Color(1.8, 1.8, 1.8), 0.12)
+	tw.tween_property(b, "modulate", Color.WHITE, 0.25)
+
+
+func _sim_play() -> void:
+	_sim_lock = true
+	_sim_i = 0
+	_ptitle.text = "Слухай… (раунд %d з 3)" % (_sim_round + 1)
+	await get_tree().create_timer(0.8).timeout
+	for k in _sim_len():
+		if not _puzzle.visible:
+			return
+		_sim_flash(_sim_seq[k])
+		await get_tree().create_timer(0.65).timeout
+	_ptitle.text = "Тепер ти! (раунд %d з 3)" % (_sim_round + 1)
+	_sim_lock = false
+
+
+func _sim_press(i: int) -> void:
+	if _sim_lock:
+		return
+	_sim_flash(i)
+	if i != int(_sim_seq[_sim_i]):
+		_ptitle.text = "Ой, не той дзвоник. Ще раз!"
+		_sim_lock = true
+		get_tree().create_timer(0.9).timeout.connect(_sim_play)
+		return
+	_sim_i += 1
+	if _sim_i >= _sim_len():
+		_sim_round += 1
+		if _sim_round >= 3:
+			_sim_lock = true
+			_solved("Сундук відчинився!")
+		else:
+			_sim_lock = true
+			get_tree().create_timer(0.6).timeout.connect(_sim_play)
+
+
+# --- шестерні: встав від найбільшої до найменшої
+var _gear_next := 0
+var _gear_slots: Array = []
+
+
+func _puzzle_gears() -> void:
+	_ptitle.text = "Встав шестерні в годинник: від найбільшої до найменшої"
+	var slots := HBoxContainer.new()
+	slots.alignment = BoxContainer.ALIGNMENT_CENTER
+	slots.add_theme_constant_override("separation", 14)
+	_pbox.add_child(slots)
+	_gear_slots.clear()
+	for i in 4:
+		var l := _label("○", 54, Color(0.6, 0.55, 0.5))
+		l.custom_minimum_size = Vector2(110, 110)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		slots.add_child(l)
+		_gear_slots.append(l)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 14)
+	_pbox.add_child(h)
+	var sizes := [0, 1, 2, 3]                   # 0 — найбільша
+	sizes.shuffle()
+	_gear_next = 0
+	for sz in sizes:
+		var b := _button("⚙", Color(0.8, 0.5, 0.25), 74 - sz * 14)
+		b.custom_minimum_size = Vector2(120, 120)
+		b.pressed.connect(func():
+			if not b.visible:
+				return
+			if sz == _gear_next:
+				story._audio("metal_drop", -8.0, 1.0 + sz * 0.15)
+				var sl: Label = _gear_slots[_gear_next]
+				sl.text = "⚙"
+				sl.add_theme_font_size_override("font_size", 74 - sz * 14)
+				sl.add_theme_color_override("font_color", Color(0.75, 0.45, 0.2))
+				b.visible = false
+				_gear_next += 1
+				if _gear_next >= 4:
+					_solved("Тік-так! Годинник іде!")
+			else:
+				_ptitle.text = "Ця шестерня не підходить — спершу більша!"
+				var tw := create_tween()
+				tw.tween_property(b, "position:x", b.position.x + 10, 0.05)
+				tw.tween_property(b, "position:x", b.position.x - 10, 0.05)
+				tw.tween_property(b, "position:x", b.position.x, 0.05))
+		h.add_child(b)
+
+
+# --- кування: бий, коли стрілка в зеленому (5 влучних ударів)
+var _rh_bar: Control
+var _rh_t := 0.0
+var _rh_hits := 0
+var _rh_zone := Vector2(0.4, 0.6)
+
+
+func _puzzle_rhythm() -> void:
+	_ptitle.text = "Бий молотом, коли стрілка в зеленому! (0/5)"
+	_rh_hits = 0
+	_rh_t = 0.0
+	_rh_bar = Control.new()
+	_rh_bar.custom_minimum_size = Vector2(640, 70)
+	_rh_bar.draw.connect(_rh_draw)
+	var cc := CenterContainer.new()
+	cc.add_child(_rh_bar)
+	_pbox.add_child(cc)
+	var b := _button("Удар!", Color(0.85, 0.35, 0.2), 34)
+	b.custom_minimum_size = Vector2(0, 90)
+	b.pressed.connect(_rh_hit)
+	_pbox.add_child(b)
+	_rh_new_zone()
+
+
+func _rh_new_zone() -> void:
+	var w := 0.2 - _rh_hits * 0.02
+	var c := randf_range(0.2, 0.8)
+	_rh_zone = Vector2(c - w / 2.0, c + w / 2.0)
+
+
+func _rh_pos() -> float:
+	return 0.5 + 0.5 * sin(_rh_t * (2.2 + _rh_hits * 0.25))
+
+
+func _rh_draw() -> void:
+	var s := _rh_bar.size
+	_rh_bar.draw_rect(Rect2(Vector2.ZERO, s), Color(0.35, 0.25, 0.2))
+	_rh_bar.draw_rect(Rect2(Vector2(_rh_zone.x * s.x, 0), Vector2((_rh_zone.y - _rh_zone.x) * s.x, s.y)), Color(0.3, 0.8, 0.35))
+	var x := _rh_pos() * s.x
+	_rh_bar.draw_rect(Rect2(Vector2(x - 5, -8), Vector2(10, s.y + 16)), Color(1, 0.85, 0.2))
+
+
+func _rh_hit() -> void:
+	var p := _rh_pos()
+	if p >= _rh_zone.x and p <= _rh_zone.y:
+		_rh_hits += 1
+		story._audio("metal_drop", -4.0, 1.3)
+		_ptitle.text = "Дзень! Влучно! (%d/5)" % _rh_hits
+		if _rh_hits >= 5:
+			_solved("Ключ-ліхтар викуваний!")
+			return
+		_rh_new_zone()
+	else:
+		story._audio("chop", -8.0, 0.8)
+		_ptitle.text = "Мимо! Чекай на зелене. (%d/5)" % _rh_hits
+
+
+func _physics_process(delta: float) -> void:
+	if _puzzle.visible and _rh_bar and is_instance_valid(_rh_bar):
+		_rh_t += delta
+		_rh_bar.queue_redraw()

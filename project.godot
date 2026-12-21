@@ -23,6 +23,7 @@ general/text_to_speech=true
 [autoload]
 
 Game="*res://scripts/game.gd"
+Story="*res://scripts/story.gd"
 
 [display]
 

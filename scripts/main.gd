@@ -1360,6 +1360,7 @@ func _map_markers() -> Array:
 	if tea_boy:
 		m.append(["Хлопець біля площі", tea_boy.global_position, Color(0.25, 0.35, 0.7)])
 	m.append(["Beep (ти)", beep.global_position if Game.state["location"] == "yard" else world.HOUSE_POS, Color(0.1, 0.7, 0.75)])
+	m.append_array(Story.map_markers())           # сюжет: ★ основна місія, ○ побічні
 	for e in m:
 		var pn: String = world.outer.place_name(e[1])
 		if String(e[0]).ends_with("(у хаті)"):

@@ -5,6 +5,7 @@ signal changed                                   # щось у стані змі
 signal quest_started(quest: Dictionary)          # новий квест — показати діалог
 signal quest_done(quest: Dictionary)             # квест виконано
 signal said(who: String, text: String)           # репліка (Beep чи тварина) — показати бульбашку
+signal event(name: String)                       # будь-яка подія гри (для сюжету — story.gd)
 
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.5"
@@ -227,6 +228,9 @@ func save_game() -> void:
 
 func reset_game() -> void:
 	state = default_state()
+	var sty := get_node_or_null("/root/Story")
+	if sty:
+		sty.reset_story()
 	save_game()
 	changed.emit()
 	start_quest()
@@ -361,6 +365,7 @@ func start_quest() -> void:
 
 
 func emit_event(name: String) -> void:
+	event.emit(name)
 	_night_event(name)
 	var q := current_quest()
 	if q.is_empty() or q["goal"] != name:

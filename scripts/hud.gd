@@ -360,7 +360,7 @@ func dialog_open() -> bool:
 	for m in [beep_menu, grandpa_menu, kid_menu, girl_menu, tractor_menu, granny_menu, hitch_menu, choice_menu, shepherd_menu, groom_menu, gv_menu, sanya_menu, vasyl_menu, blacksmith_menu, nurse_menu]:
 		if m != null and is_instance_valid(m) and m.visible:
 			return true
-	return dialog.visible
+	return dialog.visible or Story.ui_open()
 
 
 # ------------------------------------------------------------------ меню Beep
