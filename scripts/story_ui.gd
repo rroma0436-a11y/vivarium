@@ -342,6 +342,7 @@ func _build_puzzle() -> void:
 
 func open_puzzle(kind: String, done: Callable) -> void:
 	_pdone = done
+	_pdone_lock = false
 	_rh_bar = null
 	_tug_bar = null
 	_bal_bar = null
@@ -407,58 +408,122 @@ func _solved(text: String) -> void:
 
 
 # --- записка: 6 клаптиків — торкнись, щоб повернути, доки всі не стануть рівно
-const NOTE := ["Дзвін —", "у май-", "стерню.", "Опів-", "ночі.", "Г."]
+const NOTE := ["Дзвін —", "у майстерню.", "Опівночі. Г."]
+const TILE := 150.0
 
 
 func _puzzle_rotate(parts: Array, title: String, ok_text: String, fsize: int) -> void:
+	## Квадратні плитки 3×2. Записка (parts = рядки) — один аркуш, розрізаний на 6 шматків; інакше — значок на кожній плитці.
+	## Кожен шматок обертається лише в межах своєї плитки; коли всі стоять рівно — задачу розв'язано.
+	var note := parts == NOTE
 	_ptitle.text = title
 	var g := GridContainer.new()
 	g.columns = 3
-	g.add_theme_constant_override("h_separation", 12)
-	g.add_theme_constant_override("v_separation", 12)
-	_pbox.add_child(g)
+	g.add_theme_constant_override("h_separation", 4 if note else 12)
+	g.add_theme_constant_override("v_separation", 4 if note else 12)
 	var cc := CenterContainer.new()
+	cc.add_child(g)
 	_pbox.add_child(cc)
-	g.reparent(cc)
 	var rots := [1, 2, 3, 1, 3, 2]
 	rots.shuffle()
 	var pieces: Array = []
-	for i in parts.size():
+	for i in 6:
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(200, 110)
+		b.custom_minimum_size = Vector2(TILE, TILE)
 		b.focus_mode = Control.FOCUS_NONE
-		b.text = ""
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.95, 0.92, 0.8)
-		sb.border_color = Color(0.6, 0.5, 0.35)
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(6)
-		for s in ["normal", "hover", "pressed"]:
-			b.add_theme_stylebox_override(s, sb)
-		var l := _label(parts[i], fsize, Color(0.25, 0.15, 0.1))
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		l.autowrap_mode = TextServer.AUTOWRAP_OFF
-		b.add_child(l)
+		b.clip_contents = true
+		var sb := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(st, sb)
+		var piece := Control.new()                     # шматок, що обертається навколо центру плитки
+		piece.size = Vector2(TILE, TILE)
+		piece.pivot_offset = Vector2(TILE, TILE) / 2.0
+		piece.clip_contents = true
+		piece.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(piece)
+		if note:
+			piece.add_child(_note_sheet(Vector2(-(i % 3) * TILE, -(i / 3) * TILE)))
+		else:
+			var bg := Panel.new()
+			var ps := StyleBoxFlat.new()
+			ps.bg_color = Color(0.95, 0.92, 0.8)
+			ps.border_color = Color(0.6, 0.5, 0.35)
+			ps.set_border_width_all(2)
+			ps.set_corner_radius_all(6)
+			bg.add_theme_stylebox_override("panel", ps)
+			bg.size = Vector2(TILE, TILE)
+			bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			piece.add_child(bg)
+			var l := _label(parts[i], fsize, Color(0.25, 0.15, 0.1))
+			l.autowrap_mode = TextServer.AUTOWRAP_OFF
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			l.size = Vector2(TILE, TILE)
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			piece.add_child(l)
 		var r: int = rots[i]
-		pieces.append([b, r])
+		piece.rotation = r * PI / 2.0
+		pieces.append([piece, r])
 		g.add_child(b)
-		b.resized.connect(func():
-			l.pivot_offset = b.size / 2.0)
-		l.rotation = r * PI / 2.0
 		b.pressed.connect(func():
 			var e: Array = pieces[i]
+			if _pdone_lock:
+				return
 			e[1] = (int(e[1]) + 1) % 4
 			story._audio("page", -10.0, 1.0 + randf() * 0.2)
-			create_tween().tween_property(l, "rotation", l.rotation + PI / 2.0, 0.15)
+			var pc: Control = e[0]
+			create_tween().tween_property(pc, "rotation", pc.rotation + PI / 2.0, 0.15)
 			var all_ok := true
 			for q in pieces:
 				if int(q[1]) != 0:
 					all_ok = false
 			if all_ok:
-				_solved(ok_text))
+				_pdone_lock = true
+				g.add_theme_constant_override("h_separation", 0)
+				g.add_theme_constant_override("v_separation", 0)
+				get_tree().create_timer(0.9).timeout.connect(func():
+					_pdone_lock = false
+					_solved(ok_text)))
+
+
+var _pdone_lock := false
+
+
+func _note_sheet(at: Vector2) -> Control:
+	## Аркуш записки 3×2 плитки: папір, лінійки й три рядки тексту. at — зсув, щоб у плитці було видно свій шматок.
+	var sheet := Control.new()
+	sheet.size = Vector2(TILE * 3.0, TILE * 2.0)
+	sheet.position = at
+	sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var paper := ColorRect.new()
+	paper.color = Color(0.96, 0.91, 0.76)
+	paper.size = sheet.size
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(paper)
+	for k in 5:
+		var ln := ColorRect.new()
+		ln.color = Color(0.62, 0.72, 0.85, 0.55)
+		ln.position = Vector2(14, 58 + k * 52)
+		ln.size = Vector2(sheet.size.x - 28, 2)
+		ln.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sheet.add_child(ln)
+	for k in NOTE.size():
+		var l := _label(NOTE[k], 46, Color(0.22, 0.12, 0.35))
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.position = Vector2(0, 30 + k * 82)
+		l.size = Vector2(sheet.size.x, 70)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sheet.add_child(l)
+	var edge := ReferenceRect.new()                    # краєчок клаптика
+	edge.border_color = Color(0.55, 0.42, 0.25)
+	edge.border_width = 2.0
+	edge.editor_only = false
+	edge.position = -at
+	edge.size = Vector2(TILE, TILE)
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(edge)
+	return sheet
 
 
 # --- дзвоники: повтори мелодію (3 раунди: 3, 4, 5 нот)
