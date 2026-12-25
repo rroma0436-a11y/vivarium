@@ -481,6 +481,12 @@ func target(key: String) -> Vector3:
 					out.y = 0.0
 					return cp + out.normalized() * 9.0
 			return Vector3.INF
+		"church_road":                             # дорога перед церквою: сюди доїжджає трактор (у хвіртку він не проходить), а за нею стає автокран
+			var cp2 := target("church")
+			var cf := target("church_front")
+			if cp2 == Vector3.INF or cf == Vector3.INF:
+				return Vector3.INF
+			return cf + (cf - cp2).normalized() * 16.0
 		"forge":
 			return Vector3(-139.5, 0, 74.8)          # перед ковалем біля ковадла
 		"dig":

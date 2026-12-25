@@ -55,6 +55,7 @@ func _ready() -> void:
 	cam.near = 0.1
 	cam.far = 700.0         # видно ліс по краю світу
 	add_child(cam)
+	get_tree().node_added.connect(_on_mesh_added)
 
 
 func setup(pos: Vector3, y: float, p: float, d: float, dmin: float, dmax: float, ylimit := 400.0, pmin := -60.0, pmax := -8.0) -> void:
@@ -104,51 +105,44 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ речі між камерою й Нікою ховаються (не закривають екран)
 var keep_root: Node3D = null          # Ніка — її ніколи не ховаємо
-var _all_meshes: Array = []
+var _all_meshes: Array = []           # [MeshInstance3D, середина в його власних координатах]
+var _known := {}                      # id сітки → вже в _all_meshes
+var _fresh: Array = []                # додані у світ після першого огляду — розглянемо трохи згодом, коли стануть на місце
+var _near_next: Array = []            # новий список сусідніх, збирається частинами
+var _near_i := -1                     # де зупинились у _all_meshes (-1 — не збираємо)
+const NEAR_STEP := 1200               # скільки сіток оглядаємо за кадр
 var _near_meshes: Array = []
 var _hidden := {}                     # MeshInstance3D -> скільки ще лишатися схованим (с)
 var _scan_t := 99.0
 var _near_t := 99.0
 var _cut_t := 0.0
-var _node_count := -1
 
 
 func _cut_step(delta: float) -> void:
 	for mi in _hidden.keys():
 		_hidden[mi] = float(_hidden[mi]) - delta
+	_scan_t += delta
+	if _scan_t > 1.0:
+		_scan_t = 0.0
+		_learn_fresh()
 	var on := collide_mask != 0 and is_inside_tree() and fpv == null
 	if not on:
 		if not _hidden.is_empty():
 			_unhide_all()
 		return
-	_scan_t += delta
 	_near_t += delta
 	_cut_t += delta
-	if _scan_t > 4.0 and get_tree().get_node_count() != _node_count:
-		_scan_t = 0.0
-		_node_count = get_tree().get_node_count()
-		_all_meshes.clear()
+	if _all_meshes.is_empty():
+		# перший огляд — усі сітки світу; далі нові додаються самі (_on_mesh_added), без повторного обходу дерева
 		for n in get_tree().root.find_children("*", "MeshInstance3D", true, false):
-			var mi := n as MeshInstance3D
-			if mi.mesh == null:
-				continue
-			if keep_root != null and is_instance_valid(keep_root) and keep_root.is_ancestor_of(mi):
-				continue
-			var ab := Models.global_aabb(mi)
-			if ab.size.x > 12.0 or ab.size.z > 12.0 or ab.size.y > 12.0:
-				continue
-			_all_meshes.append([mi, ab.get_center()])
+			_learn(n)
 		_near_t = 99.0
-	if _near_t > 0.6:
+	if _near_i < 0 and _near_t > 0.6:
 		_near_t = 0.0
-		_near_meshes.clear()
-		for it in _all_meshes:
-			var mi = it[0]
-			if not is_instance_valid(mi):
-				continue
-			var c: Vector3 = it[1]
-			if c.distance_to(target) < 22.0 or (mi as Node3D).global_position.distance_to(target) < 22.0:
-				_near_meshes.append(mi)
+		_near_i = 0
+		_near_next = []
+	if _near_i >= 0:
+		_near_scan()
 	if _cut_t > 0.1:
 		_cut_t = 0.0
 		var cp := cam.global_position
@@ -176,6 +170,77 @@ func _cut_step(delta: float) -> void:
 			if is_instance_valid(mi):
 				(mi as MeshInstance3D).visible = true
 			_hidden.erase(mi)
+
+
+func _on_mesh_added(n: Node) -> void:
+	if n is MeshInstance3D and not _all_meshes.is_empty() and not _known.has(n.get_instance_id()):
+		_fresh.append(n)
+
+
+func _learn_fresh() -> void:
+	var later: Array = []
+	for mi in _fresh:
+		if is_instance_valid(mi) and mi.is_inside_tree() and not _known.has(mi.get_instance_id()) and not _learn(mi):
+			later.append(mi)              # сітки ще нема — спробуємо наступного разу
+	_fresh = later
+
+
+func _learn(mi: MeshInstance3D) -> bool:
+	## Запам'ятати сітку, яку можна ховати. false — у вузла поки немає сітки.
+	if mi.mesh == null:
+		return false
+	_known[mi.get_instance_id()] = true
+	var ab := Models.global_aabb(mi)
+	if ab.size.x <= 12.0 and ab.size.z <= 12.0 and ab.size.y <= 12.0:
+		var box: AABB = mi.get_meta("part_aabb") if mi.has_meta("part_aabb") else mi.get_aabb()
+		_all_meshes.append([mi, box.get_center(), mi.get_instance_id()])
+	return true
+
+
+func _near_scan() -> void:
+	## Хто поруч із Нікою: за кадр — лише частина списку, щоб гра не смикалась.
+	var left := NEAR_STEP
+	while left > 0 and _near_i < _all_meshes.size():
+		left -= 1
+		var it: Array = _all_meshes[_near_i]
+		var mi = it[0]
+		if not is_instance_valid(mi):
+			_known.erase(it[2])
+			_all_meshes[_near_i] = _all_meshes[-1]
+			_all_meshes.pop_back()
+			continue
+		_near_i += 1
+		if not mi.is_inside_tree():
+			continue
+		var tr: Transform3D = mi.global_transform
+		if tr.origin.distance_squared_to(target) < 484.0 or (tr * (it[1] as Vector3)).distance_squared_to(target) < 484.0:
+			if keep_root != null and is_instance_valid(keep_root) and keep_root.is_ancestor_of(mi):
+				continue
+			_near_next.append(mi)
+	if _near_i >= _all_meshes.size():
+		_near_i = -1
+		_near_meshes = _near_next
+		_near_next = []
+
+
+# перешкоди поруч із камерою: щокадру перебирати всі на світі задорого
+var _obs_near: Array = []
+var _obs_src: Array = []
+var _obs_at := Vector2.INF
+var _obs_reach := 0.0
+
+
+func _near_obstacles(tg: Vector2, reach: float) -> Array:
+	## Лише ті високі перешкоди, яких камера може торкнутися звідси; список оновлюється, коли відійшли на 3 м.
+	if not is_same(_obs_src, Obstacles.all) or reach > _obs_reach or tg.distance_to(_obs_at) > 3.0:
+		_obs_src = Obstacles.all
+		_obs_at = tg
+		_obs_reach = reach + 2.0
+		_obs_near = []
+		for it in _obs_src:
+			if float(it[2]) > 1.8 and (it[0] as Vector2).distance_to(tg) < float(it[1]) + 0.15 + _obs_reach + 3.0:
+				_obs_near.append(it)
+	return _obs_near
 
 
 func _unhide_all() -> void:
@@ -219,13 +284,17 @@ func _apply() -> void:
 			d = minf(d, maxf(target.distance_to(rh["position"]) - (0.32 if inside else 0.25), 0.3 if inside else 0.5))
 	if inside_box.size == Vector3.ZERO and dist_max < 60.0:
 		# хати, сараї, дерева подвір'я (перешкоди-кола) — камера не залітає в стіну, а стає перед нею
+		var tg2 := Vector2(target.x, target.z)
+		var obs: Array = []                          # перешкоди на шляху променя (ті, в яких стоїть сама Ніка, не рахуються)
+		for it in _near_obstacles(tg2, d):
+			if tg2.distance_to(it[0]) > float(it[1]) + 0.3:
+				obs.append(it)
 		var s := 0.6
-		while s < d:
+		while s < d and not obs.is_empty():
 			var q := target + dir * s
 			var hit_o := false
-			for it in Obstacles.all:
-				if float(it[2]) > 1.8 and q.y < float(it[2]) and Vector2(q.x, q.z).distance_to(it[0]) < float(it[1]) + 0.15 \
-						and Vector2(target.x, target.z).distance_to(it[0]) > float(it[1]) + 0.3:
+			for it in obs:
+				if q.y < float(it[2]) and Vector2(q.x, q.z).distance_to(it[0]) < float(it[1]) + 0.15:
 					hit_o = true
 					break
 			if hit_o:

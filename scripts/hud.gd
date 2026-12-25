@@ -245,10 +245,36 @@ func _build_bottom() -> void:
 	actions_box.add_child(_btn("Корм", "feed", Color(0.95, 0.6, 0.25)))
 	actions_box.add_child(_btn("Лампа", "lamp", Color(0.95, 0.45, 0.35)))
 	actions_box.add_child(_btn("Цвіркуни", "crickets", Color(0.45, 0.7, 0.35)))
+	_build_room_bar()
 	bar.add_child(_btn("Beep, допоможи", "help", Color(0.3, 0.72, 0.7)))
 	bar.add_child(_btn("Ніка", "girl_ctl", Color(0.85, 0.3, 0.4)))
 	bar.add_child(_btn("На подвір'я", "go_yard", Color(0.55, 0.45, 0.85)))
 	bar.add_child(_btn("У хату", "go_room", Color(0.55, 0.45, 0.85)))
+
+
+var room_bar: HBoxContainer            # граєш героєм у дідовій хаті: лампа й цвіркуни для гекона (нижня смуга тоді схована)
+var _room_lamp: Button
+
+
+func _build_room_bar() -> void:
+	var keep := [buttons["lamp"], buttons["crickets"]]
+	room_bar = HBoxContainer.new()
+	room_bar.anchor_left = 0.5
+	room_bar.anchor_right = 0.5
+	room_bar.anchor_top = 1.0
+	room_bar.anchor_bottom = 1.0
+	room_bar.offset_top = -90
+	room_bar.offset_bottom = -16
+	room_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	room_bar.add_theme_constant_override("separation", 12)
+	room_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	room_bar.visible = false
+	add_child(room_bar)
+	_room_lamp = _btn("Лампа", "lamp", Color(0.95, 0.45, 0.35))
+	room_bar.add_child(_room_lamp)
+	room_bar.add_child(_btn("Цвіркуни", "crickets", Color(0.45, 0.7, 0.35)))
+	buttons["lamp"] = keep[0]               # _btn записав сюди нові кнопки — повертаємо кнопки нижньої смуги
+	buttons["crickets"] = keep[1]
 
 
 # ------------------------------------------------------------------ діалог
@@ -373,6 +399,7 @@ const BEEP_ITEMS := [
 	["bp_farm", "Облетіти ферму", Color(0.45, 0.6, 0.35)],
 	["bp_grandpa", "Полетіти до діда", Color(0.75, 0.5, 0.32)],
 	["bp_market", "Полетіти на ринок", Color(0.85, 0.55, 0.2)],
+	["ball", "М'ячик для Біма", Color(0.8, 0.35, 0.35)],
 	["light", "Ліхтарик", Color(0.45, 0.4, 0.7)],
 	["scan", "Сканувати", Color(0.4, 0.55, 0.85)],
 	["bp_plane", "Оглянути літак", Color(0.85, 0.6, 0.15)],
@@ -753,6 +780,8 @@ func refresh() -> void:
 	buttons["lamp"].visible = loc == "room"
 	buttons["crickets"].visible = loc == "room"
 	buttons["lamp"].text = "Лампа: увімк." if g["lamp"] else "Лампа: вимк."
+	room_bar.visible = nika_mode and loc == "room"
+	_room_lamp.text = buttons["lamp"].text
 	buttons["go_yard"].visible = loc != "yard"
 	buttons["go_room"].visible = loc != "room"
 

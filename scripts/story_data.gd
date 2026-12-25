@@ -601,7 +601,7 @@ const LEVELS := [
 		{"id": "l17_cast", "main": true, "kind": "puzzle", "puzzle": "bellows", "target": "forge", "r": 4.5, "reward": 15,
 		 "short": "Відлий дзвін із ковалем",
 		 "start": [["Коваль Гнат", "Мідь є! Роздувай міхи рівно — дзвін любить рівний жар."]]},
-		{"id": "l17_truck", "main": true, "kind": "talk", "target": "church", "r": 6.0, "need": "tractor", "reward": 15,
+		{"id": "l17_truck", "main": true, "kind": "talk", "target": "church_road", "r": 5.0, "need": "tractor", "reward": 15,
 		 "short": "Привези дзвін трактором до церкви",
 		 "start": [["Коваль Гнат", "Дзвін важкий. Візьми трактор під навісом на фермі й вези обережно!"]],
 		 "lines": [["Батюшка Павло", "[Привезла|Привіз]! Цілий! Тепер — нагору."]]},

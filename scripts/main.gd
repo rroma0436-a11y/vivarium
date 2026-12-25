@@ -5134,6 +5134,7 @@ func _nika_greet(kind: String, node: Node3D) -> void:
 			beep.hop()
 			beep.say("Біп-буп! Привіт, Ніко!", 2.5)
 			audio.play_at("robot_beep", beep, 0.0)
+			Game.emit_event("tap_beep")
 		"bull", "horse", "hare", "bird":
 			if node.has_method("poke"):
 				node.poke()
