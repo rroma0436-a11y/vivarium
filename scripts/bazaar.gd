@@ -21,6 +21,7 @@ var sellers: Array = []          # [вузол, AnimationPlayer]
 var map_houses: Array = []       # [x, z] для мапи
 var map_road_pts: Array = []     # точки доріг базару для мапи [x, z]
 var inside = null                # будівля, в якій зараз Ніка (або null)
+var clinic                       # медпункт на краю нового села (clinic.gd)
 var forester: ForesterHut        # будинок лісника в північному лісі й сам лісник
 var village_spots: Array = []    # хати старого села: [позиція у світі, поворот (рад), зелена?]
 static var extra_areas: Array = []   # Rect2 довкола хат старого села (там теж діють стіни й підлога)
@@ -195,6 +196,8 @@ func build() -> void:
 	_make_kostyk()
 	forester = ForesterHut.new()
 	forester.build(self)
+	clinic = preload("res://scripts/clinic.gd").new()
+	clinic.build(self)
 
 
 func _add_sheds() -> void:
@@ -396,7 +399,7 @@ func seller_say(holder: Node, text := "", quiet := false) -> void:
 	for s in sellers:
 		if s["node"] == holder:
 			var lb: Label3D = s["label"]
-			lb.text = text if text != "" else String(s["words"])
+			lb.text = Util.hero_text(text if text != "" else String(s["words"]))
 			lb.visible = true
 			s["left"] = 3.5
 			if s["rich"]:
@@ -2586,7 +2589,7 @@ func _tack_stall() -> void:
 		h.add_child(br)
 		tack_goods.append(br)
 	var lb := Label3D.new()
-	lb.text = "Сідло й вуздечка — 30 монет"
+	lb.text = "Сідло й вуздечка — 30 грн"
 	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lb.font_size = 40
 	lb.outline_size = 8
@@ -3164,7 +3167,7 @@ func _vl_say(s: Dictionary, text: String) -> void:
 	if not (s["model"] as Node3D).visible:
 		return
 	var lb: Label3D = s["label"]
-	lb.text = text
+	lb.text = Util.hero_text(text)
 	lb.visible = true
 	s["left"] = 3.0
 	_play(s, String(s.get("talk", "")), 0.25)

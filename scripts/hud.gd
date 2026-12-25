@@ -344,6 +344,8 @@ func show_dialog(who: String, text: String, portrait: Texture2D = null, then := 
 	if dialog.visible:
 		_dialog_queue.append([who, text, portrait, then, face])
 		return
+	var shown := Util.hero_text(text)               # ім'я й рід того, ким граємо
+	text = Util.voice_text(text, shown)
 	if who == "Ніка":
 		var m = get_tree().current_scene
 		if m and m.get("hero") != null and m.hero != "girl":
@@ -359,7 +361,7 @@ func show_dialog(who: String, text: String, portrait: Texture2D = null, then := 
 	elif who == "Батюшка Павло":
 		preload("res://scripts/priest_voice.gd").play(text)
 	dialog_name.text = who
-	dialog_text.text = text
+	dialog_text.text = shown
 	dialog_scroll.scroll_vertical = 0
 	dialog_portrait.texture = portrait if portrait != null else (load("res://assets/ui/grandpa.png") if face else null)
 	dialog_portrait.visible = dialog_portrait.texture != null
@@ -391,7 +393,6 @@ func dialog_open() -> bool:
 
 # ------------------------------------------------------------------ меню Beep
 var beep_menu: Control
-var _menu_box: GridContainer
 var _menu_items := {}
 
 const BEEP_ITEMS := [
@@ -400,6 +401,8 @@ const BEEP_ITEMS := [
 	["bp_grandpa", "Полетіти до діда", Color(0.75, 0.5, 0.32)],
 	["bp_market", "Полетіти на ринок", Color(0.85, 0.55, 0.2)],
 	["ball", "М'ячик для Біма", Color(0.8, 0.35, 0.35)],
+	["drone_feed", "Дрон: нагодуй курей", Color(0.7, 0.58, 0.2)],
+	["drone_water", "Дрон: полий город", Color(0.25, 0.6, 0.75)],
 	["light", "Ліхтарик", Color(0.45, 0.4, 0.7)],
 	["scan", "Сканувати", Color(0.4, 0.55, 0.85)],
 	["bp_plane", "Оглянути літак", Color(0.85, 0.6, 0.15)],
@@ -407,7 +410,7 @@ const BEEP_ITEMS := [
 ]
 
 func _build_beep_menu() -> void:
-	beep_menu = _make_menu("Beep, допоможи!", BEEP_ITEMS, Color(0.3, 0.72, 0.7), _menu_items)
+	beep_menu = _make_menu("Beep, допоможи!", BEEP_ITEMS, Color(0.3, 0.72, 0.7), _menu_items, 3)
 	grandpa_menu = _make_menu("Дідусю, а що ти робитимеш?", GRANDPA_ITEMS, Color(0.75, 0.5, 0.32), _gp_items)
 	kid_menu = _make_menu("Тарасику, що робитимеш на фермі?", KID_ITEMS, Color(0.25, 0.55, 0.85), _kid_items)
 	shepherd_menu = _make_menu("Пастуше Іване, що робитимемо?", SHEPHERD_ITEMS, Color(0.45, 0.6, 0.3), _worker_items)
@@ -446,23 +449,29 @@ func _make_menu(title: String, items: Array, accent: Color, store: Dictionary, c
 	v.add_theme_constant_override("separation", 14)
 	panel.add_child(v)
 	var t := Label.new()
-	t.text = title
+	t.text = Util.hero_text(title)
 	t.add_theme_font_override("font", title_font)
 	t.add_theme_font_size_override("font_size", 30)
 	t.add_theme_color_override("font_color", accent.darkened(0.3))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
+	var sc := ScrollContainer.new()                 # довгий список (товари, справи Beep) гортається, а «Закрити» завжди видно
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.scroll_deadzone = 14
+	v.add_child(sc)
 	var box := GridContainer.new()
 	box.columns = cols
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("h_separation", 14)
 	box.add_theme_constant_override("v_separation", 14)
-	v.add_child(box)
-	if store == _menu_items:
-		_menu_box = box
+	sc.add_child(box)
+	menu.set_meta("scroll", sc)
 	for it in items:
 		var b := Button.new()
-		b.text = it[1]
+		b.text = Util.hero_text(it[1])
+		b.mouse_filter = Control.MOUSE_FILTER_PASS       # палець на кнопці теж гортає список
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 64)
@@ -663,6 +672,8 @@ func show_tractor_menu() -> void:
 
 func _open_menu(m: Control) -> void:
 	move_child(m, get_child_count() - 1)
+	if m.has_meta("scroll"):
+		(m.get_meta("scroll") as ScrollContainer).scroll_vertical = 0
 	m.visible = true
 	m.modulate.a = 0.0
 	create_tween().tween_property(m, "modulate:a", 1.0, 0.2)
@@ -702,10 +713,7 @@ func show_beep_menu(in_yard: bool, night: bool, lamp_on: bool, grandpa_home := f
 		var b: Button = _menu_items[k]
 		b.visible = k in ["bp_talk", "scan", "light"] or in_yard
 	_menu_items["light"].text = "Ліхтарик: " + ("вимкнути" if lamp_on else "увімкнути")
-	move_child(beep_menu, get_child_count() - 1)
-	beep_menu.visible = true
-	beep_menu.modulate.a = 0.0
-	create_tween().tween_property(beep_menu, "modulate:a", 1.0, 0.2)
+	_open_menu(beep_menu)
 
 
 # ------------------------------------------------------------------ підказка
@@ -724,7 +732,7 @@ func _build_toast() -> void:
 
 
 func toast(text: String, secs := 2.5) -> void:
-	toast_label.text = text
+	toast_label.text = Util.hero_text(text)
 	toast_panel.visible = true
 	toast_panel.reset_size()
 	toast_panel.position.x = (size.x - toast_panel.size.x) / 2.0
@@ -767,7 +775,7 @@ func refresh() -> void:
 	var qt := Game.quest_progress_text()
 	if not q.is_empty() and q["where"] != "" and q["where"] != loc:
 		qt += "   →  " + ("Подвір'я" if q["where"] == "yard" else "Хата")
-	quest_label.text = qt
+	quest_label.text = Util.hero_text(qt)
 	if _quest_pop and _quest_pop.visible:
 		_quest_pop.reset_size()
 	var p: Dictionary = s["puppy"]
@@ -890,7 +898,7 @@ func open_big_map() -> void:
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(t)
 		var hint := Label.new()
-		hint.text = "торкнись — Ніка опиниться там  "
+		hint.text = Util.hero_text("торкнись — Ніка опиниться там  ")
 		hint.add_theme_font_size_override("font_size", 17)
 		hint.add_theme_color_override("font_color", Color(0.5, 0.42, 0.6))
 		top.add_child(hint)

@@ -296,6 +296,11 @@ func _process(delta: float) -> void:
 	_acc = 0.0
 	if _busy or (main.hud and main.hud.dialog_open()):
 		return
+	if _resume:
+		if main.get("_ctl_girl"):                 # героя вже вибрано, гра йде
+			_resume = false
+			_resume_level()
+		return
 	var me: Vector3 = main._player_pos()
 	_check_exit(me)
 	if ui:
@@ -520,7 +525,23 @@ func _attach() -> void:
 	_sync_world()
 	if spirit_on():
 		_ensure_spirit()
+	_resume = started()
 	changed.emit()
+
+
+var _resume := false                    # гру відкрито знову посеред сюжету — перевірити, чи рівень не завис
+
+
+func _resume_level() -> void:
+	## Гру закрили під час розмови: усі основні місії вже зроблено, а рівень не перемкнувся (або його вступ не показано).
+	if chapter_done() or level().is_empty():
+		return
+	var shown: Dictionary = st().get("shown", {})
+	for m in level()["missions"]:
+		if shown.get(m["id"], false) or is_done(m["id"]):
+			_check_level()
+			return
+	_level_intro()
 
 
 func _sync_world() -> void:
@@ -1954,6 +1975,48 @@ func _crane_anim(cr: Dictionary, dt: float) -> void:
 		wn.basis = Basis(Vector3.UP, float(cr["steer"]) if front else 0.0) * Basis(Vector3(0, 0, 1), float(cr["roll"]))
 
 
+func _crane_hits(was: Transform3D, now: Transform3D) -> bool:
+	## Чи в'їхав кран у перешкоду: перевіряємо точки вздовж боків і кутів. Точка, що вже стояла в перешкоді
+	## (кран на місці роботи впритул до тину чи хати), виїзду не заважає — лише не можна заїхати глибше новою.
+	if main == null or main.girl == null:
+		return false
+	var c := Vector2(now.origin.x, now.origin.z)
+	if _crane_at.distance_to(c) > 1.5:             # перешкоди довкола крана — перебираємо всі лише раз на півтора метра
+		_crane_at = c
+		_crane_near = main.girl._obs().filter(func(o): return float(o[2]) >= 0.4 and (o[0] as Vector2).distance_to(c) < 7.5 + float(o[1]))
+	for lx in [-0.46, -0.23, 0.0, 0.23, 0.46]:
+		for lz in [-0.1, 0.1]:
+			var l := Vector3(lx, 0, lz) * CRANE_LEN / maxf(was.basis.get_scale().x, 0.001)
+			if _crane_blocked(now * l, absf(lx) > 0.4) and not _crane_blocked(was * l, absf(lx) > 0.4):
+				return true
+	return false
+
+
+func _crane_blocked(p: Vector3, people := true) -> bool:
+	var rz: float = main.world.outer.RIVER_Z
+	if absf(p.z - rz) < 5.5 and absf(p.x) > 2.6:
+		return true                                # у річку — ні, лише мостом
+	for o in _crane_near:
+		if (o[0] as Vector2).distance_squared_to(Vector2(p.x, p.z)) < pow(float(o[1]) + 0.1, 2.0):
+			return true
+	var q := Vector3(p.x, 0, p.z)
+	if people and Util.push_solids(q, 0.1, [main.girl]).distance_to(q) > 0.01:
+		return true
+	if _crane_q == null:
+		_crane_q = PhysicsShapeQueryParameters3D.new()
+		var s := SphereShape3D.new()
+		s.radius = 0.35
+		_crane_q.shape = s
+		_crane_q.collision_mask = 1 << 17
+	_crane_q.transform.origin = Vector3(p.x, p.y + 1.1, p.z)
+	return not root3d.get_world_3d().direct_space_state.intersect_shape(_crane_q, 1).is_empty()
+
+
+var _crane_near: Array = []
+var _crane_at := Vector2.INF
+var _crane_q: PhysicsShapeQueryParameters3D
+
+
 func _crane_drive(cr: Dictionary, inp: Dictionary, dt: float) -> void:
 	var j := Vector2.ZERO
 	if main and main.hud and main.hud.get("flight") and main.hud.flight:
@@ -1974,10 +2037,15 @@ func _crane_drive(cr: Dictionary, inp: Dictionary, dt: float) -> void:
 	var spd := float(cr["spd"])
 	var h: Node3D = cr["node"]
 	if absf(spd) > 0.01:
+		var was := h.global_transform
 		h.rotation.y += spd * tan(float(cr["steer"])) / CRANE_BASE * dt
 		var f := -h.global_basis.x.normalized()
 		var np := h.global_position + Vector3(f.x, 0, f.z) * spd * dt
 		h.global_position = _ground(np)
+		if _crane_hits(was, h.global_transform):
+			h.global_transform = was               # стіна, хата, дерево, тин, люди чи річка — кран стає
+			cr["spd"] = 0.0
+			spd = 0.0
 		cr["roll"] = wrapf(float(cr["roll"]) + spd * dt / CRANE_WHEEL_R, -PI, PI)
 	# герой у кабіні, камера стежить за краном
 	if main and main.girl and cr["chassis"]:

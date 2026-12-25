@@ -1298,7 +1298,7 @@ func _out_of_barn(id: int, inner: Array) -> bool:
 
 func _garden(id: int) -> void:
 	## Бере в сараї сапку, іде на свій город за соняшниками й полоть грядки, а потім ставить сапку на місце.
-	var tool_ok: bool = hoe != null and is_instance_valid(hoe) and hoe.get_parent() == hoe.get_meta("home_parent", null)
+	var tool_ok: bool = hoe != null and is_instance_valid(hoe) and hoe.has_meta("home_parent") and hoe.get_parent() == hoe.get_meta("home_parent")
 	if tool_ok:
 		say("Візьму сапку — і на город.", 2.5)
 		if not await _into_barn(id, HOE_WAY.slice(0, HOE_WAY.size() - 1)):

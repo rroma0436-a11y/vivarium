@@ -426,7 +426,7 @@ func sit_job(seat: String, secs := 25.0) -> void:
 		left -= chunk
 		if id != job or seated == "":
 			return
-		if jug and randf() < 0.6 and is_instance_valid(jug) and jug.get_parent() == jug.get_meta("home_parent", null):
+		if jug and randf() < 0.6 and is_instance_valid(jug) and jug.has_meta("home_parent") and jug.get_parent() == jug.get_meta("home_parent"):
 			await _drink_seated(jug, id)
 			if id != job:
 				return
@@ -2367,7 +2367,7 @@ func _store(o) -> void:
 		return
 	if o.get_parent():
 		o.get_parent().remove_child(o)
-	var home: Node = o.get_meta("home_parent", null)
+	var home: Node = o.get_meta("home_parent") if o.has_meta("home_parent") else null
 	if home and is_instance_valid(home):
 		home.add_child(o)
 		o.transform = o.get_meta("home_tr", Transform3D())

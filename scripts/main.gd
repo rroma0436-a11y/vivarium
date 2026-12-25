@@ -22,6 +22,7 @@ var tractor
 var trailer                             # причіп-самоскид до трактора (trailer.gd)
 var sanya                               # тракторист Саня (sanya.gd)
 var vasyl                               # комбайнер Василь (vasyl.gd)
+var nurse                               # медсестра Уляна (nurse.gd)
 var blacksmith                          # коваль Гнат (blacksmith.gd)
 var orchard
 var forest
@@ -219,6 +220,7 @@ func _pick_hero() -> void:
 	while picked[0] == "":
 		await get_tree().process_frame
 	hero = picked[0]
+	Util.hero = hero
 	grid.hide()
 	t.text = "Завантаження…"
 	await get_tree().process_frame
@@ -736,9 +738,9 @@ func _tap_object(kind: String) -> void:
 				hit_node.poke()
 				audio.play_at("pop", hit_node, -6.0, 1.4)
 		"cart":
-			hud.toast("Щоб поїхати на возі, торкнись дідуся → «Запрягти коня з возом»", 4.0)
+			hud.toast("Щоб віз поїхав, торкнись дідуся → «Їду на ринок» чи «Їду по гриби»", 4.0)
 		"garden_cart":
-			hud.toast("Віз із конем біля садка. Торкнись дідуся → «Поїхати возом від садка», «Покласти чи зняти плуг з воза» або «Зорати поле конем»", 5.0)
+			hud.toast("Віз із конем біля садка. Торкнись дідуся → «Їду орати», «Їду на ринок» чи «Їду по гриби»", 5.0)
 		"gold_flower":
 			audio.play("magic_bells", -6.0)
 			hud.toast("Чарівний соняшник із золотих насінинок", 3.0)
@@ -875,6 +877,11 @@ func _tap_object(kind: String) -> void:
 				if best.doing == "" and not best.moving:
 					best.face(rig.cam.global_position)
 				hud.show_worker_menu("blacksmith")
+			elif best and best == nurse:
+				audio.play_at("question", best, -4.0)
+				if best.doing == "" and not best.moving:
+					best.face(rig.cam.global_position)
+				hud.show_worker_menu("nurse")
 			elif best and (best == sanya or best == vasyl):
 				audio.play_at("question", best, -4.0)
 				if best.doing == "" and not best.moving and best.get("riding") == null:
@@ -1051,7 +1058,7 @@ func _on_action(name: String) -> void:
 			_sleep_to_morning()
 		"to_plane", "to_dragon":
 			if plane == null:
-				hud.toast("Немає моделі літака — завантаж на GitHub файл models_10.zip", 5.0)
+				hud.toast("Немає моделі літака", 5.0)
 				return
 			if riding:
 				return
@@ -1081,7 +1088,7 @@ func _on_action(name: String) -> void:
 			_grandpa_talk()
 		"gp_plow":
 			if tractor == null:
-				hud.toast("Немає моделі трактора — завантаж на GitHub файл models_10.zip", 5.0)
+				hud.toast("Немає моделі трактора", 5.0)
 				return
 			if not tractor.plow_on or tractor.trailer:
 				hud.toast("Щоб орати, причепи до трактора плуг (а причіп відчепи)", 4.0)
@@ -1136,6 +1143,13 @@ func _on_action(name: String) -> void:
 			if blacksmith:
 				blacksmith.command({"sm_shoe": "shoe", "sm_sharpen": "sharpen", "sm_bellows": "bellows"}[name])
 				_follow_later(blacksmith)
+		"md_talk":
+			if nurse:
+				nurse.talk_nika()
+		"md_check", "md_vitamin", "md_meds", "md_couch":
+			if nurse:
+				nurse.command(name.trim_prefix("md_"))
+				_follow_later(nurse)
 		"vs_talk":
 			if vasyl:
 				vasyl.talk_nika()
@@ -1178,21 +1192,21 @@ func _on_action(name: String) -> void:
 			_follow_later(grandpa)
 		"gp_tractor":
 			if tractor == null:
-				hud.toast("Немає моделі трактора — завантаж на GitHub файл models_10.zip", 5.0)
+				hud.toast("Немає моделі трактора", 5.0)
 				return
 			grandpa.cancel_job()
 			grandpa.tractor_drive_job()
 			_follow_later(grandpa)
 		"gp_horse":
 			if horse == null or horse_cart == null:
-				hud.toast("Немає моделі коня чи воза — завантаж на GitHub файл models_11.zip", 5.0)
+				hud.toast("Немає моделі коня чи воза", 5.0)
 				return
 			grandpa.cancel_job()
 			grandpa.horse_job()
 			_follow_later(grandpa)
 		"gp_gcart", "gp_gplow", "gp_gfield":
 			if garden_cart == null:
-				hud.toast("Немає моделі коня чи воза — завантаж на GitHub файл models_11.zip", 5.0)
+				hud.toast("Немає моделі коня чи воза", 5.0)
 				return
 			if name != "gp_gcart" and garden_plow == null:
 				hud.toast("Немає моделі плуга (assets/models/plow.glb)", 4.0)
@@ -1221,7 +1235,7 @@ func _on_action(name: String) -> void:
 			grandpa.read_job()
 		"gp_mush", "gp_market", "gp_fish", "gp_mill", "gp_sow", "gp_farm":
 			if garden_cart == null or garden_horse == null:
-				hud.toast("Немає моделі коня чи воза — завантаж на GitHub файл models_11.zip", 5.0)
+				hud.toast("Немає моделі коня чи воза", 5.0)
 				return
 			if grandpa.doing == "sleep" or grandpa.lying:
 				hud.toast("Дідусь спить — кінь почекає до ранку", 3.0)
@@ -1233,14 +1247,14 @@ func _on_action(name: String) -> void:
 			_granny_talk()
 		"gr_milk", "gr_hens", "gr_cook", "gr_garden", "gr_market", "gr_rest", "gr_forest", "gr_church":
 			if granny == null:
-				hud.toast("Немає моделі бабусі — завантаж на GitHub файл models_13.zip", 5.0)
+				hud.toast("Немає моделі бабусі", 5.0)
 				return
 			if name != "gr_rest" and (Game.is_night() or not granny.on_time()):
 				granny.say("Ніч надворі, онучку. Завтра зранку!", 2.5)
 				return
 			if name in ["gr_market", "gr_forest", "gr_church"]:
 				if garden_cart == null or garden_horse == null or grandpa == null:
-					hud.toast("Немає моделі коня чи воза — завантаж на GitHub файл models_11.zip", 5.0)
+					hud.toast("Немає моделі коня чи воза", 5.0)
 					return
 				if grandpa.doing == "sleep" or grandpa.lying:
 					hud.toast("Дідусь спить — поїдете, як прокинеться", 3.0)
@@ -1323,7 +1337,7 @@ func _map_markers() -> Array:
 	if plane:
 		m.append(["Літак" + (" (летить)" if plane.flying() else (" (в ангарі)" if plane.in_hangar else "")), plane.global_position, Color(0.95, 0.75, 0.1)])
 	if girl and girl.visible:
-		m.append(["Ніка", girl.global_position, Color(0.9, 0.15, 0.15)])
+		m.append([hero_name(), girl.global_position, Color(0.9, 0.15, 0.15)])
 	if grandpa:
 		if grandpa.at_home:
 			m.append(["Дідусь (у хаті)", world.HOUSE_POS, Color(0.45, 0.35, 0.25)])
@@ -1343,6 +1357,8 @@ func _map_markers() -> Array:
 		m.append(["Андрійко", (bzm.kid_sd["node"] as Node3D).global_position, Color(0.25, 0.7, 0.85)])
 	if bzm and not bzm.lesya_sd.is_empty() and (bzm.lesya_sd["node"] as Node3D).visible:
 		m.append(["Леся", (bzm.lesya_sd["node"] as Node3D).global_position, Color(0.85, 0.45, 0.7)])
+	if nurse and nurse.visible:
+		m.append(["Медсестра Уляна", nurse.global_position, Color(0.8, 0.2, 0.22)])
 	if drone:
 		m.append(["Дрон", drone.global_position, Color(0.3, 0.6, 0.3)])
 	if bull and bull.visible:
@@ -1725,7 +1741,7 @@ func _check_models() -> void:
 			miss.append(need[id])
 	if not miss.is_empty():
 		await get_tree().create_timer(2.0).timeout
-		hud.toast("Не вистачає моделей — завантаж на GitHub: " + ", ".join(miss), 8.0)
+		hud.toast("У грі бракує частини моделей: " + ", ".join(miss), 8.0)
 
 
 func _grandpa_talk() -> void:
@@ -1857,6 +1873,24 @@ func _spawn_blacksmith() -> void:
 	_give_bike_nv(n, SMITH_HOME, 6, walk, 1.4)
 
 
+func _spawn_nurse() -> void:
+	## Медсестра Уляна в медпункті нового села (nurse.gd, clinic.gd).
+	var bz = world.outer.bazaar
+	if bz == null or bz.clinic == null or bz.clinic.holder == null or not Models.exists("nurse"):
+		return
+	var n = preload("res://scripts/nurse.gd").new()
+	n.name = "Nurse"
+	n.main = self
+	world.yard_root.add_child(n)
+	n.setup("nurse", 1.68, {"walk": ["walking"], "run": ["running"]}, ["walk", "run"], n.LINES, [], "npc")
+	Models.give_nika_anims(n.ap, n.anims)
+	n.make_idle_from("walk")
+	n.setup_pose()
+	n.play("idle")
+	nurse = n
+	n.start_nurse(bz.clinic, bz.house_info(n.HOME))
+
+
 func _spawn_farm_extras() -> void:
 	var o = world.outer
 	if Models.exists("tractor"):
@@ -1876,6 +1910,7 @@ func _spawn_farm_extras() -> void:
 		grandpa.tractor = tractor
 	_spawn_farm_folk()
 	_spawn_blacksmith()
+	_spawn_nurse()
 	orchard = preload("res://scripts/orchard.gd").new()
 	world.yard_root.add_child(orchard)
 	orchard.build()
@@ -2123,7 +2158,7 @@ func start_girl_control(quiet := false) -> void:
 	if _ctl_girl or _girl_starting:
 		return
 	if girl == null:
-		hud.toast("Ніки ще немає в грі (потрібен файл models_3.zip)", 4.0)
+		hud.toast("Героя ще немає в грі: бракує його моделі", 4.0)
 		return
 	if riding or girl.on_plane:
 		hud.toast("Ніка зараз у літаку", 2.5)
@@ -3230,6 +3265,9 @@ func _on_quest_started(q: Dictionary) -> void:
 	var giver: String = q.get("giver", "Дідусь Петро")
 	if q["goal"] == "seed" and seeds and seeds.left() == 0:
 		Game.complete_quest.call_deferred()
+	if q["goal"] == "girl_met":            # граємо самою Нікою (чи іншим героєм) — шукати її не треба
+		Game.emit_event.call_deferred("girl_met")
+		return
 	if giver != "Дідусь Петро":
 		audio.play("page", -8.0)
 		hud.show_dialog(giver, q["text"], _portrait(giver))
@@ -3255,6 +3293,8 @@ func _sleep_mode() -> String:
 		return "sleep" if Game.night_done() else ""
 	if Game.is_night():
 		return "sleep"                     # денні справи не зроблено, а вже ніч (стара гра) — можна спати
+	if not Game.day_done() and Game.hour() >= Game.EVENING_HOLD:
+		return "sleep"                     # вечір чекає на денні справи — але можна й лягти спати до ранку
 	if Game.day_done():
 		if Game.current_quest().is_empty() and Game.hour() < 15.0:
 			return ""
@@ -3975,6 +4015,86 @@ func _girl_route_to(p: Vector3) -> Array:
 	return r
 
 
+func _route_around(from: Vector3, to: Vector3, target_veh: Node3D, wide := 30.0) -> Array:
+	## Шлях пішки від from до to в обхід техніки, тинів і стовпів (сітка 0.5 м): точки поворотів. Немає шляху — просто to.
+	var cell := 0.5
+	var r := Rect2(Vector2(from.x, from.z), Vector2.ZERO).expand(Vector2(to.x, to.z)).grow(wide)
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(Vector2i((r.position / cell).floor()), Vector2i((r.size / cell).ceil()))
+	g.cell_size = Vector2.ONE * cell
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	g.update()
+	for o in Obstacles.items + girl.extra_obs:
+		var c: Vector2 = o[0]
+		if float(o[2]) < 0.105 or not r.grow(4.0).has_point(c):
+			continue
+		var rad := float(o[1]) + 0.3
+		var n := ceili(rad / cell)
+		var ci := Vector2i((c / cell).round())
+		for dx in range(-n, n + 1):
+			for dz in range(-n, n + 1):
+				var q := ci + Vector2i(dx, dz)
+				if g.is_in_boundsv(q) and (Vector2(q) * cell).distance_to(c) < rad:
+					g.set_point_solid(q)
+	for v in [combine, tractor, excavator]:
+		if v == null or not is_instance_valid(v) or not v.visible:
+			continue
+		var shapes: Array = []
+		if v.get("body") != null:
+			shapes = v.body.get_children()
+		elif v != target_veh:
+			shapes = v.area.get_children()
+		for cs in shapes:
+			if not (cs is CollisionShape3D) or not (cs.shape is BoxShape3D):
+				continue
+			var xf: Transform3D = cs.global_transform.affine_inverse()
+			var h: Vector3 = (cs.shape as BoxShape3D).size * 0.5 + Vector3.ONE * 0.33
+			var n := ceili(Vector2(h.x, h.z).length() / cell)
+			var ci := Vector2i((Vector2(cs.global_position.x, cs.global_position.z) / cell).round())
+			for dx in range(-n, n + 1):
+				for dz in range(-n, n + 1):
+					var q := ci + Vector2i(dx, dz)
+					var l := xf * Vector3(q.x * cell, cs.global_position.y, q.y * cell)
+					if absf(l.x) < h.x and absf(l.z) < h.z and g.is_in_boundsv(q):
+						g.set_point_solid(q)
+	var ends: Array = []
+	for p in [from, to]:                         # початок і кінець — найближча вільна клітинка
+		var ci := Vector2i((Vector2(p.x, p.z) / cell).round())
+		var best := ci
+		var bd := INF
+		for dx in range(-3, 4):
+			for dz in range(-3, 4):
+				var q := ci + Vector2i(dx, dz)
+				var d := (Vector2(q) * cell).distance_to(Vector2(p.x, p.z))
+				if d < bd and g.is_in_boundsv(q) and not g.is_point_solid(q):
+					bd = d
+					best = q
+		ends.append(best)
+	var end := Vector3(to.x, 0, to.z)
+	var path := g.get_id_path(ends[0], ends[1])
+	if path.size() < 2:
+		return _route_around(from, to, target_veh, 90.0) if wide < 90.0 and ends[0] != ends[1] else [end]      # може, хвіртка далі
+	var way: Array = []                          # лишаємо тільки повороти: пряма, доки видно
+	var i := 0
+	while i < path.size() - 1:
+		var j := path.size() - 1
+		while j > i + 1 and not _grid_free(g, path[i], path[j]):
+			j -= 1
+		way.append(Vector3(path[j].x * cell, 0, path[j].y * cell))
+		i = j
+	way.pop_back()
+	way.append(end)
+	return way
+
+
+func _grid_free(g: AStarGrid2D, a: Vector2i, b: Vector2i) -> bool:
+	var n := maxi(1, ceili(Vector2(b - a).length() * 2.0))
+	for i in n + 1:
+		if g.is_point_solid(Vector2i(Vector2(a).lerp(Vector2(b), float(i) / n).round())):
+			return false
+	return true
+
+
 func start_mount(kind: String, n: Node3D) -> void:
 	if n == null or girl == null or _mount_state != "" or _acting != "" or girl.mounting:
 		return
@@ -4036,6 +4156,8 @@ func start_mount(kind: String, n: Node3D) -> void:
 	elif kind == "combine" or kind == "tractor" or kind == "excavator":
 		var c: Dictionary = n.cab_points()
 		_g_route = _girl_route_to(n.to_global(c["climb"]))
+		var last: Vector3 = _g_route.pop_back()
+		_g_route.append_array(_route_around(girl.global_position if _g_route.is_empty() else _g_route.back(), last, n))     # драбинка може бути з дальнього боку, а дорогою — тин
 		girl.say({"combine": "Залізу в кабіну!", "excavator": "Піду покопаю землю!"}.get(kind, "Покатаюсь на тракторі!"), 2.0)
 	elif kind == "jeep":
 		_g_route = _girl_route_to(n.to_global(n.CLIMB_FROM))
@@ -4613,7 +4735,8 @@ func _excav_drive(delta: float) -> void:
 			dismount()
 			return
 	var thr := j.y if absf(j.y) > 0.12 else 0.0
-	var want := 1.7 * thr * (1.0 if thr > 0.0 else 0.6)
+	var top := lerpf(1.7, 4.2, clampf((absf(j.y) - 0.8) / 0.18, 0.0, 1.0))      # джойстик до краю — швидка передача
+	var want := top * thr * (1.0 if thr > 0.0 else 0.6)
 	var wz := -clampf(j.x, -1.0, 1.0) * 0.9 if absf(j.x) > 0.15 else 0.0
 	m.rotation.y = wrapf(m.rotation.y + wz * delta, -PI, PI)
 	_mount_v = move_toward(_mount_v, want, delta * 2.2)
@@ -5128,6 +5251,10 @@ func _nika_greet(kind: String, node: Node3D) -> void:
 		return
 	match kind:
 		"puppy":
+			if Game.hour() >= 18.5 and _hens_outside():
+				if puppy.doing != "herd":
+					herd_hens()                  # увечері Бім заганяє курей — і тоді, коли його кличе герой
+				return
 			puppy.pet(girl.global_position)
 			audio.play_at("puppy_bark", puppy, -2.0, 1.1)
 		"beep":
@@ -5221,7 +5348,7 @@ const TACK_PRICE := 30
 
 
 func _buy_tack() -> void:
-	## Сідло й вуздечка в ларьку з інструментами: Ніка купує за монети, і комплект зникає з прилавка.
+	## Сідло й вуздечка в ларьку з інструментами: Ніка купує за гроші, і комплект зникає з прилавка.
 	var bz = world.outer.bazaar if world.outer else null
 	if bz == null or bz.tack_holder == null:
 		return
@@ -5229,9 +5356,9 @@ func _buy_tack() -> void:
 	if bz.tack_sold:
 		hud.toast("Сідло з вуздечкою вже купили!", 3.0)
 	elif girl == null or not _ctl_girl or girl.global_position.distance_to(bz.tack_holder.global_position) > 6.0:
-		hud.toast("Сідло й вуздечка — %d монет. Підійди Нікою до ларька, щоб купити" % TACK_PRICE, 3.5)
+		hud.toast("Сідло й вуздечка — %d грн. Підійди Нікою до ларька, щоб купити" % TACK_PRICE, 3.5)
 	elif coins < TACK_PRICE:
-		girl.say("Ой, у мене лише %d монет… Треба %d." % [coins, TACK_PRICE], 2.5)
+		girl.say("Ой, у мене лише %d грн… Треба %d." % [coins, TACK_PRICE], 2.5)
 	else:
 		Game.add_coins(-TACK_PRICE)
 		bz.sell_tack()
@@ -5922,9 +6049,9 @@ func _beep_task(name: String) -> void:
 			for cat in bz.GOODS:
 				var goods: Array = bz.GOODS[cat]
 				for i in goods.size():
-					items.append(["bpb_%s_%d" % [cat, i], "%s — %d мон." % [goods[i][0], goods[i][1]], cols[n % cols.size()]])
+					items.append(["bpb_%s_%d" % [cat, i], "%s — %d грн" % [goods[i][0], goods[i][1]], cols[n % cols.size()]])
 					n += 1
-			hud.show_choice("Що купити на ринку? У тебе %d мон." % int(Game.state["coins"]), items, Color(0.85, 0.55, 0.2))
+			hud.show_choice("Що купити на ринку? У тебе %d грн" % int(Game.state["coins"]), items, Color(0.85, 0.55, 0.2))
 		"bp_plane":
 			_bp_plane()
 		"bp_forest":
@@ -6042,7 +6169,7 @@ func _bp_market(cat: String, i: int) -> void:
 	var price := int(g[1])
 	var k := String(g[2])
 	if int(Game.state["coins"]) < price:
-		beep.say("Біп… у тебе лише %d монет, а треба %d." % [int(Game.state["coins"]), price], 3.0)
+		beep.say("Біп… у тебе лише %d грн, а треба %d." % [int(Game.state["coins"]), price], 3.0)
 		return
 	var sd := {}
 	for s in bz.sellers:
@@ -6061,7 +6188,7 @@ func _bp_market(cat: String, i: int) -> void:
 	if int(Game.state["coins"]) < price:
 		bz.seller_say(sd["node"], "Монеток не вистачає, роботику!")
 		_bp_busy = false
-		await _bp_back_report("Beep · ринок", "Не вистачило монет на %s." % String(g[0]).to_lower())
+		await _bp_back_report("Beep · ринок", "Не вистачило грошей на %s." % String(g[0]).to_lower())
 		return
 	Game.add_coins(-price)
 	audio.play("coins", -8.0)

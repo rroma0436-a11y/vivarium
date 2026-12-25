@@ -358,7 +358,7 @@ func _paint(p: Vector3) -> void:
 func say(t: String, secs := 2.0) -> void:
 	if _bubble == null:
 		return
-	_bubble.text = t
+	_bubble.text = Util.hero_text(t)
 	_bubble.visible = true
 	_bubble_left = secs
 

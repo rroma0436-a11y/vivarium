@@ -26,7 +26,7 @@ const NIGHTS := [
 	],
 	[
 		{"id": "n_star", "giver": "Beep", "goal": "star", "count": 1, "reward": 15,
-		 "text": "Ой, над селом падає зірка! Летімо на літаку й зловимо її! Торкнись мене → «Летимо на літаку».",
+		 "text": "Ой, над селом падає зірка! Летімо на літаку й зловимо її! Біжи до ангара за фермою, відчини ворота кнопкою й торкнись літака.",
 		 "short": "Злови падаючу зірку на літаку", "done": "Зірочка тепер світить над хатою!"},
 	],
 ]
@@ -78,7 +78,7 @@ const QUESTS := [
 	# ---------------- день другий
 	{"id": "hens_feed", "giver": "Дідусь Петро", "goal": "hens_fed", "count": 1, "reward": 10,
 	 "where": "yard",
-	 "text": "Кури зранку голодні. Натисни «Beep» і вибери «Дрон: нагодуй курей» — дрон насипле їм зерна.",
+	 "text": "Кури зранку голодні. Натисни «Меню» → «Покликати Beep» → «Дрон: нагодуй курей» — дрон насипле їм зерна.",
 	 "short": "Нагодуй курей (через дрон)",
 	 "done": "Ко-ко-ко! Кури клюють зерно."},
 	{"id": "kid_water", "giver": "Тарасик", "goal": "barn_fed", "count": 1, "reward": 15,
@@ -88,7 +88,7 @@ const QUESTS := [
 	 "done": "Дякую! Тепер усі ситі."},
 	{"id": "field_water", "giver": "Дідусь Петро", "goal": "field_watered", "count": 1, "reward": 15,
 	 "where": "yard",
-	 "text": "За тином наш город із соняшниками. Сонце пече — попроси дрон полити город: «Beep» → «Дрон: полий город».",
+	 "text": "За тином наш город із соняшниками. Сонце пече — попроси дрон полити город: «Меню» → «Покликати Beep» → «Дрон: полий город».",
 	 "short": "Полий соняшники за тином",
 	 "done": "Соняшники напилися й тягнуться до сонця!"},
 	{"id": "ball", "giver": "Beep", "goal": "ball_fetched", "count": 3, "reward": 10,
@@ -119,7 +119,7 @@ const QUESTS := [
 	 "done": "Привіт-привіт! Як добре, що ти прийшов!"},
 	{"id": "plane_ride", "giver": "Ніка", "goal": "plane_flight", "count": 1, "reward": 15,
 	 "where": "yard",
-	 "text": "А ти знаєш, що за фермою є аеродром? В ангарі стоїть жовтий літак, і Beep уміє ним керувати! Торкнись Beep → «Летимо на літаку». У небі: джойстик — повороти й швидкість, ▲▼ — висота. «Сісти» — посадка просто тут, «В ангар» — літак сам повернеться.",
+	 "text": "А ти знаєш, що за фермою є аеродром? В ангарі стоїть жовтий літак, і Beep уміє ним керувати! Біжи туди, відчини ворота кнопкою й торкнись літака. У небі: джойстик — повороти й швидкість, ▲▼ — висота. «Сісти» — посадка просто тут, «В ангар» — літак сам повернеться.",
 	 "short": "Політай на літаку",
 	 "done": "Ух! Оце так політ! Пропелер аж дзижчить."},
 	{"id": "seeds", "giver": "Ніка", "goal": "seed", "count": 10, "reward": 30,
@@ -205,11 +205,28 @@ func default_state() -> Dictionary:
 # ------------------------------------------------------------------ збереження
 func load_game() -> void:
 	state = default_state()
-	if FileAccess.file_exists(SAVE_PATH):
-		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		var data = JSON.parse_string(f.get_as_text())
-		if typeof(data) == TYPE_DICTIONARY:
-			_merge(state, data)
+	var data := _read_save(SAVE_PATH)
+	if data.is_empty():
+		if FileAccess.file_exists(SAVE_PATH):            # обірваний запис — відкладаємо вбік, щоб він не затер добру копію
+			DirAccess.rename_absolute(SAVE_PATH, SAVE_PATH + ".bad")
+		for p in [SAVE_PATH + ".tmp", SAVE_PATH + ".bak"]:
+			data = _read_save(p)
+			if not data.is_empty():
+				break
+	_merge(state, data)
+
+
+func _read_save(path: String) -> Dictionary:
+	## Збереження з файлу; порожнє — файлу немає або він пошкоджений.
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var j := JSON.new()
+	if j.parse(f.get_as_text()) != OK or typeof(j.data) != TYPE_DICTIONARY:
+		return {}
+	return j.data
 
 
 func _merge(dst: Dictionary, src: Dictionary) -> void:
@@ -221,9 +238,21 @@ func _merge(dst: Dictionary, src: Dictionary) -> void:
 
 
 func save_game() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(state, "\t"))
+	## Спершу пишемо в тимчасовий файл і лише потім міняємо ним старий: якщо телефон закриє гру посеред запису,
+	## ціле попереднє збереження лишається (save.json або save.json.bak).
+	var tmp := SAVE_PATH + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return
+	var ok := f.store_string(JSON.stringify(state, "\t"))
+	f.flush()
+	ok = ok and f.get_error() == OK
+	f.close()
+	if not ok:
+		return
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.rename_absolute(SAVE_PATH, SAVE_PATH + ".bak")
+	DirAccess.rename_absolute(tmp, SAVE_PATH)
 
 
 func reset_game() -> void:
@@ -241,7 +270,7 @@ func _tick(dt: float) -> void:
 	# час доби (поки денні справи не зроблено — вечір «чекає»)
 	var t0 := float(state["time"])
 	state["time"] = t0 + dt * 24.0 / DAY_SECONDS
-	if not day_done() and t0 < EVENING_HOLD and float(state["time"]) >= EVENING_HOLD and t0 > 6.0:
+	if not day_done() and t0 <= EVENING_HOLD and float(state["time"]) >= EVENING_HOLD and t0 > 6.0:
 		state["time"] = EVENING_HOLD
 	if state["time"] >= 24.0:
 		state["time"] -= 24.0

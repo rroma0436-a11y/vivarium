@@ -303,7 +303,7 @@ func put_back_held() -> void:
 	if held == null:
 		return
 	var o := drop()
-	var home: Node = o.get_meta("home_parent", null)
+	var home: Node = o.get_meta("home_parent") if o.has_meta("home_parent") else null
 	if home and is_instance_valid(home):
 		home.add_child(o)
 		o.transform = o.get_meta("home_tr", Transform3D())
@@ -394,10 +394,10 @@ func face(p: Vector3) -> void:
 
 
 func say(text: String, secs := 3.0) -> void:
-	bubble.text = text
+	bubble.text = Util.hero_text(text)
 	bubble.visible = true
 	_bubble_left = secs
-	Util.speak(self, voice_id, text)
+	Util.speak(self, voice_id, Util.voice_text(text, bubble.text))
 
 
 func _physics_step(delta: float) -> void:

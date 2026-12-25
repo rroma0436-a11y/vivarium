@@ -58,7 +58,7 @@ func _tools_home() -> void:
 	## Ящик з інструментами — на своє місце (якщо справу перервали, а він лишився біля техніки).
 	if toolbox == null or held == toolbox:
 		return
-	var home: Node = toolbox.get_meta("home_parent", null)
+	var home: Node = toolbox.get_meta("home_parent") if toolbox.has_meta("home_parent") else null
 	if home == null:
 		return
 	if toolbox.get_parent() != home:

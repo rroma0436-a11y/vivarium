@@ -200,10 +200,10 @@ func face(p: Vector3) -> void:
 
 
 func say(text: String, secs := 3.0) -> void:
-	bubble.text = text
+	bubble.text = Util.hero_text(text)
 	bubble.visible = true
 	bubble_left = secs
-	Util.speak(self, "beep", text)
+	Util.speak(self, "beep", bubble.text)
 
 
 func happy() -> void:

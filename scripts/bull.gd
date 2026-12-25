@@ -74,7 +74,7 @@ func setup(at: Vector3, shed_door: Vector3, id := "bull", h := 1.55, past := PAS
 
 
 func say(t: String, secs := 2.0) -> void:
-	_bubble.text = t
+	_bubble.text = Util.hero_text(t)
 	_bubble.visible = true
 	_bubble_left = secs
 

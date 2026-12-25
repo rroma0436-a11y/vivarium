@@ -327,10 +327,10 @@ const THING_NAMES := {"cup": "кухоль узвару", "apple": "яблучк
 	"shovel": "лопату", "fork": "вила", "hoe": "сапу", "broom": "мітлу", "jug": "глечик",
 	"cheese": "сир", "smetana": "сметану", "butter": "масло", "eggs": "яйця", "towel": "вишитий рушник", "kerchief": "хустку", "fabric": "рулон полотна",
 	"honey": "баночку меду", "honeycomb": "медові соти", "carp": "коропа", "pike": "щуку", "taranya": "тараньку",
-	"chamomile": "ромашку", "mint": "м'яту", "thyme": "чебрець"}
+	"chamomile": "ромашку", "mint": "м'яту", "thyme": "чебрець", "vitamins": "вітамінку"}
 const FOOD := ["cup", "apple", "pear", "plum", "bun", "pie", "bread", "baton", "sausage", "salo", "ham", "candy", "gingerbread", "sweets", "milk",
 	"cheese", "smetana", "butter", "eggs",
-	"honey", "honeycomb", "carp", "pike", "taranya", "chamomile", "mint", "thyme"]
+	"honey", "honeycomb", "carp", "pike", "taranya", "chamomile", "mint", "thyme", "vitamins"]
 
 
 static func make_takeable(n: Node3D, kind := "prop", max_size := 0.9) -> bool:
@@ -466,6 +466,9 @@ static func thing(kind: String) -> Node3D:
 		"sweets":
 			for i in 4:
 				n.add_child(sphere(0.018, mat(Color.from_hsv(i * 0.25, 0.7, 0.95), 0.3), Vector3((i % 2) * 0.04 - 0.02, 0.018, (i / 2) * 0.04 - 0.02), Vector3(1.6, 1, 1)))
+		"vitamins":
+			n.add_child(cyl(0.028, 0.028, 0.07, mat(Color(0.95, 0.6, 0.15), 0.35), Vector3(0, 0.035, 0)))
+			n.add_child(cyl(0.03, 0.03, 0.02, mat(Color(0.97, 0.97, 0.95), 0.5), Vector3(0, 0.08, 0)))
 		"axe":
 			n.add_child(cyl(0.015, 0.018, 0.45, wood, Vector3(0, 0.225, 0)))
 			n.add_child(box(Vector3(0.03, 0.08, 0.14), iron, Vector3(0, 0.42, 0.04)))
@@ -509,7 +512,7 @@ const VOICES := {
 	"grandpa": ["m", 0.8, 0.85], "shepherd": ["m", 0.95, 0.95], "groom": ["m", 0.88, 1.0], "student": ["m", 1.1, 1.05],
 	"kid": ["m", 1.35, 1.15], "robot_kid": ["m", 1.7, 1.2], "beep": ["m", 1.9, 1.25],
 	"granny": ["f", 0.9, 0.88], "girl": ["f", 1.3, 1.05],
-	"verka": ["f", 0.85, 0.9], "vasyl": ["m", 0.9, 1.0], "vakula": ["m", 0.8, 0.95], "sanya": ["m", 1.0, 1.05], "blacksmith": ["m", 0.72, 0.9],
+	"verka": ["f", 0.85, 0.9], "vasyl": ["m", 0.9, 1.0], "vakula": ["m", 0.8, 0.95], "sanya": ["m", 1.0, 1.05], "nurse": ["f", 1.0, 0.95], "blacksmith": ["m", 0.72, 0.9],
 	"tymofii": ["m", 0.85, 0.9], "pavlo": ["m", 0.75, 0.85],
 	"motria": ["f", 1.0, 0.92], "zakhar": ["m", 0.82, 0.92],
 	"bz_sausage": ["f", 0.95, 1.0], "bz_tools": ["m", 0.85, 0.95], "bz_sweets": ["f", 1.1, 1.05], "bz_bread": ["f", 1.0, 0.95],
@@ -560,6 +563,49 @@ static func _pick_voices() -> void:
 	if f == "":
 		return
 	_tts = {"f": f, "m": m if m != "" else f, "two": m != "" and m != f}
+
+
+# ------------------------------------------------------------------ ім'я й рід героя в репліках
+## Тексти гри написано для Ніки. Коли грають Карлі, Тимком чи Стьопою, тут міняється ім'я (у потрібному відмінку) і рід.
+static var hero := "girl"
+const HERO_FORMS := {      # Ніка, Ніки, Ніці, Ніку, Нікою, Ніко, Ніколько
+	"girl": ["Ніка", "Ніки", "Ніці", "Ніку", "Нікою", "Ніко", "Ніколько"],
+	"karli": ["Карлі", "Карлі", "Карлі", "Карлі", "Карлі", "Карлі", "Карлі"],
+	"timko": ["Тимко", "Тимка", "Тимкові", "Тимка", "Тимком", "Тимку", "Тимчику"],
+	"stopa": ["Стьопа", "Стьопи", "Стьопі", "Стьопу", "Стьопою", "Стьопо", "Стьопчику"],
+}
+const GIRL_WORDS := [["онучку", "онучко"], ["Онучку", "Онучко"], ["ти прийшов", "ти прийшла"], ["справжній господар", "справжня господиня"],
+	["А ти бачив", "А ти бачила"]]
+const BOY_WORDS := [["онучко моя", "онучку мій"], ["онучко", "онучку"], ["Онучко", "Онучку"], ["Ніколько моя", "Ніколько мій"],
+	["Ніка прийшла", "Ніка прийшов"], ["я прийшла", "я прийшов"], ["Нікою — і вона", "Нікою — і він"], ["моя найкраща подружка", "мій найкращий друг"],
+	["ти вже їла", "ти вже їв"], ["ти чула", "ти чув"], ["ти й добра", "ти й добрий"], ["Піймала! Ну й швидка ж ти", "Піймав! Ну й швидкий же ти"],
+	["не бачила?", "не бачив?"], ["сама туди не ходи", "сам туди не ходи"], ["господине?", "господарю?"],
+	["Зірвала ", "Зірвав "], ["Купила ", "Купив "], ["Усе купила", "Усе купив"], ["Знайшла камінчик", "Знайшов камінчик"],
+	["Я принесла", "Я приніс"], ["Пристебнулась", "Пристебнувся"], ["Я — пілотка", "Я — пілот"],
+	["Якщо подряпалась", "Якщо подряпався"], ["Прийшла провідати", "Прийшов провідати"], ["здорова, як горішок", "здоровий, як горішок"]]
+static var _rx_hero: RegEx
+
+
+static func hero_text(text: String) -> String:
+	var t := text
+	for p in (GIRL_WORDS if hero in ["girl", "karli"] else BOY_WORDS):
+		t = t.replace(p[0], p[1])
+	if hero == "girl" or not HERO_FORMS.has(hero) or not "Нік" in t:
+		return t
+	if _rx_hero == null:
+		_rx_hero = RegEx.create_from_string("(?<![\\p{L}'])Нік(олько|ою|а|и|у|о)(?![\\p{L}'])|(?<![\\p{L}'])Ніці(?![\\p{L}'])")
+	var from: Array = HERO_FORMS["girl"]
+	var out := ""
+	var at := 0
+	for m in _rx_hero.search_all(t):
+		out += t.substr(at, m.get_start() - at) + String(HERO_FORMS[hero][from.find(m.get_string())])
+		at = m.get_end()
+	return out + t.substr(at)
+
+
+static func voice_text(raw: String, shown: String) -> String:
+	## Що шукати в записах голосу: «онучку» й «онучко» на слух майже однакові — запис лишається; інакше — новий текст.
+	return raw if raw.replacen("онучко", "онучку") == shown.replacen("онучко", "онучку") else shown
 
 
 static func speak(who: Node3D, id: String, text: String) -> void:
